@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type * as pdfjs from "pdfjs-dist";
-import { ContinuousPages, PageView } from "./PageViews";
+import { ContinuousPages, PageView, usePageLayout, type Zoom } from "./PageViews";
+import { stepZoom, ZOOM_TO_PDF_SCALE, type PageSize } from "./pageLayout";
 import Icon from "../../shared/Icon";
 
 type PDFDoc = pdfjs.PDFDocumentProxy;
@@ -20,17 +21,18 @@ const AUTOPLAY_OPTS = [
  * slideshow = 放映（墨黑底单页 contain 居中、键盘/滚轮翻页、可选自动播放）。
  * 进入时请求系统全屏，退出（Esc / fullscreenchange）同步关闭并回调当前页。
  */
-export default function ImmersiveLayer({ doc, fileTitle, pageNum, mode, initial, onExit }: {
+export default function ImmersiveLayer({ doc, sizes, fileTitle, pageNum, mode, initial, onExit }: {
   doc: PDFDoc;
+  sizes: PageSize[];
   fileTitle: string;
   pageNum: number;
   mode: ImmersiveMode;
-  initial: { continuous: boolean; scale: number; viewRotate: number };
+  initial: { continuous: boolean; zoom: Zoom; viewRotate: number };
   onExit: (page: number) => void;
 }) {
   const [page, setPage] = useState(pageNum);
   const [continuous, setContinuous] = useState(mode === "read" ? initial.continuous : false);
-  const [scale, setScale] = useState(initial.scale);
+  const [zoom, setZoom] = useState(initial.zoom);
   const [viewRotate] = useState(initial.viewRotate);
   const [jumpToken, setJumpToken] = useState(0);
   const [chrome, setChrome] = useState(true);
@@ -40,6 +42,11 @@ export default function ImmersiveLayer({ doc, fileTitle, pageNum, mode, initial,
 
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { layout, viewportHeight } = usePageLayout(sizes, viewRotate, zoom, scrollRef, mode === "read");
+  const scale = layout?.pages[page - 1]?.scale ?? 1;
+  useEffect(() => {
+    if (!continuous) scrollRef.current?.scrollTo(0, 0);
+  }, [continuous, jumpToken, page, zoom]);
   const hideTimer = useRef(0);
   const wheelAt = useRef(0);
   const pageRef = useRef(page);
@@ -128,7 +135,8 @@ export default function ImmersiveLayer({ doc, fileTitle, pageNum, mode, initial,
       const v = p.getViewport({ scale: 1, rotation: (p.rotate + viewRotate) % 360 });
       const availW = rootRef.current.clientWidth - 72;
       const availH = rootRef.current.clientHeight - 112;
-      setFitScale(Math.max(0.05, Math.min(availW / v.width, availH / v.height, 4)));
+      // PageView 的 scale 是显示缩放（100% = 实际大小），这里算出的适配比例要换算回去
+      setFitScale(Math.max(0.05, Math.min(availW / v.width, availH / v.height, 4) / ZOOM_TO_PDF_SCALE));
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [doc, page, mode, viewRotate, resizeTick]);
@@ -171,10 +179,10 @@ export default function ImmersiveLayer({ doc, fileTitle, pageNum, mode, initial,
          onMouseMove={wake} onFocusCapture={wake} onKeyDown={(e) => e.stopPropagation()} onWheel={onWheel}>
       {mode === "read" ? (
         <div className="immersive-canvas" ref={scrollRef} tabIndex={-1}>
-          {continuous ? (
-            <ContinuousPages doc={doc} scale={scale} viewRotate={viewRotate} pageNum={page}
+          {continuous ? layout && (
+            <ContinuousPages doc={doc} layout={layout} viewportHeight={viewportHeight} viewRotate={viewRotate} pageNum={page}
                              jumpToken={jumpToken} scrollRef={scrollRef} onCurrentPage={setPage}
-                             needText highlight={null} showTags={false} />
+                             needText highlight={null} />
           ) : (
             <div className="immersive-single">
               <PageView doc={doc} number={page} scale={scale} viewRotate={viewRotate} needText highlight={null} />
@@ -200,9 +208,9 @@ export default function ImmersiveLayer({ doc, fileTitle, pageNum, mode, initial,
             <span className="immersive-page">第 {page} / {total} 页</span>
             <button type="button" className="immersive-btn" onClick={() => step(1)} disabled={page >= total} aria-label="下一页"><Icon name="chevron-right" size={16} /></button>
             <span className="immersive-sep" aria-hidden="true" />
-            <button type="button" className="immersive-btn" onClick={() => setScale((s) => Math.max(0.3, Math.round((s - 0.1) * 10) / 10))} aria-label="缩小"><Icon name="minus" size={16} /></button>
-            <button type="button" className="immersive-btn immersive-zoom" onClick={() => setScale(1)} title="恢复到 100%" aria-label={`当前 ${Math.round(scale * 100)}%，恢复到 100%`}>{Math.round(scale * 100)}%</button>
-            <button type="button" className="immersive-btn" onClick={() => setScale((s) => Math.min(4, Math.round((s + 0.1) * 10) / 10))} aria-label="放大"><Icon name="plus" size={16} /></button>
+            <button type="button" className="immersive-btn" disabled={scale <= 0.3} onClick={() => setZoom(stepZoom(scale, -1))} aria-label="缩小"><Icon name="minus" size={16} /></button>
+            <button type="button" className="immersive-btn immersive-zoom" onClick={() => setZoom(1)} title="恢复到 100%" aria-label={`当前 ${Math.round(scale * 100)}%，恢复到 100%`}>{Math.round(scale * 100)}%</button>
+            <button type="button" className="immersive-btn" disabled={scale >= 3} onClick={() => setZoom(stepZoom(scale, 1))} aria-label="放大"><Icon name="plus" size={16} /></button>
             <span className="immersive-sep" aria-hidden="true" />
             <button type="button" className="immersive-btn" onClick={() => setContinuous((c) => !c)} aria-pressed={continuous}>
               {continuous ? "连续" : "单页"}

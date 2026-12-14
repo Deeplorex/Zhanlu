@@ -14,15 +14,14 @@ import ReaderConvertPanel from "./ReaderConvertPanel";
 import ReaderOfdPanel from "./ReaderOfdPanel";
 import PagesGrid from "../pages/PagesGrid";
 import { hasUnsavedDraft } from "../pages/draftStore";
-import { clamp, ContinuousPages, PageView } from "./PageViews";
+import { clamp, ContinuousPages, PageView, usePageLayout, type Zoom } from "./PageViews";
+import { stepZoom, type PageSize } from "./pageLayout";
 import ImmersiveLayer, { type ImmersiveMode } from "./ImmersiveLayer";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 type PDFDoc = pdfjs.PDFDocumentProxy;
 type SideTab = "thumbs" | "bookmarks" | "search";
-/** 单页显示尺寸 [宽, 高]（pt，已含页面旋转） */
-type PageSize = [number, number];
 
 interface SearchHit { page: number; snippet: string; spans: { itemIdx: number; start: number; len: number }[] }
 
@@ -155,7 +154,7 @@ export default function Reader() {
   const [pageNum, setPageNum] = useState(1);
   const [pageDraft, setPageDraft] = useState("1");
   const [pageInvalid, setPageInvalid] = useState(false);
-  const [scale, setScale] = useState(1);
+  const [zoom, setZoom] = useState<Zoom>("auto");
   const [continuous, setContinuous] = useState(true);
   const [viewRotate, setViewRotate] = useState(0);
   const [jumpToken, setJumpToken] = useState(0);
@@ -221,7 +220,7 @@ export default function Reader() {
   useEffect(() => {
     if (!file) return;
     setPageNum(v?.page || 1);
-    setScale(v?.scale ?? 1);
+    setZoom(v?.fitWidth ? "fit" : v?.scale === undefined ? "auto" : Math.min(3, v.scale));
     setContinuous(v?.continuous ?? true);
     setTab(v?.tab || "thumbs");
     setQuery(v?.query || "");
@@ -238,9 +237,6 @@ export default function Reader() {
   }, [file?.id]);
 
   useEffect(() => { setPageDraft(String(pageNum)); }, [pageNum]);
-  useEffect(() => {
-    if (file?.id) saveReaderView(file.id, { page: pageNum, scale, tab, query, continuous, rotate: viewRotate });
-  }, [file?.id, pageNum, scale, tab, query, continuous, viewRotate, saveReaderView]);
 
   useEffect(() => {
     if (readerJump && file && readerJump.id === file.id) {
@@ -360,7 +356,7 @@ export default function Reader() {
   }, [isOfd, viewFileId]);
   const engineSizes = isOfd ? previewSizes : (info?.page_sizes ?? null);
 
-  // 引擎给不出逐页尺寸时（加密 PDF 等）改由 pdf.js 量取，占位比例同样准确
+  // 引擎给不出逐页尺寸时（加密 PDF 等）改由 pdf.js 量取。先发布首屏，避免长文档等待所有页。
   const [pdfSizes, setPdfSizes] = useState<PageSize[] | null>(null);
   useEffect(() => {
     setPdfSizes(null);
@@ -369,14 +365,47 @@ export default function Reader() {
     (async () => {
       const out: PageSize[] = [];
       for (let i = 1; i <= doc.numPages && alive; i++) {
-        const viewport = (await doc.getPage(i)).getViewport({ scale: 1 });
-        out.push([viewport.width, viewport.height]);
+        try {
+          const viewport = (await doc.getPage(i)).getViewport({ scale: 1 });
+          out.push([viewport.width, viewport.height]);
+        } catch {
+          // 单页损坏不应让其余页失去布局。
+          out.push([595, 842]);
+        }
+        if (alive && (i === 6 || i % 100 === 0) && i < doc.numPages) setPdfSizes(out.slice());
       }
       if (alive && out.length === doc.numPages) setPdfSizes(out);
     })().catch(() => {});
     return () => { alive = false; };
   }, [doc, engineSizes]);
-  const thumbSizes = engineSizes?.length ? engineSizes : pdfSizes;
+  const thumbSizes = engineSizes && engineSizes.length === doc?.numPages ? engineSizes : pdfSizes;
+  const sizes = useMemo(() => {
+    if (!doc || !thumbSizes?.length) return null;
+    if (thumbSizes.length === doc.numPages) return thumbSizes;
+    return Array.from({ length: doc.numPages }, (_, i) => thumbSizes[i] ?? thumbSizes[0]);
+  }, [doc, thumbSizes]);
+  const { layout, fit, viewportHeight } = usePageLayout(sizes, viewRotate, zoom, scrollRef, docMode !== "pages");
+  const scale = layout?.pages[pageNum - 1]?.scale ?? (typeof zoom === "number" ? zoom : 1);
+
+  // 只在首次打开时自动选择。旧版只保存了数值的文档仍按其原倍率恢复。
+  useEffect(() => {
+    if (zoom === "auto" && viewportHeight && sizes && (fit || thumbSizes?.length === sizes.length)) setZoom(fit ? "fit" : 1);
+  }, [zoom, viewportHeight, sizes, thumbSizes, fit]);
+
+  useEffect(() => {
+    if (!file?.id || !restored) return;
+    const savedZoom = zoom === "auto" || (fit && !layout) ? {} : { scale, fitWidth: fit };
+    saveReaderView(file.id, { page: pageNum, ...savedZoom, tab, query, continuous, rotate: viewRotate });
+  }, [file?.id, restored, pageNum, zoom, scale, fit, layout, tab, query, continuous, viewRotate, saveReaderView]);
+
+  const changeZoom = (next: Zoom) => {
+    setZoom(next);
+    setJumpToken((n) => n + 1);
+  };
+
+  useEffect(() => {
+    if (!continuous) scrollRef.current?.scrollTo(0, 0);
+  }, [continuous, jumpToken, pageNum, viewRotate]);
 
   const jump = useCallback((p: number) => {
     if (doc && p >= 1 && p <= doc.numPages) { setPageNum(p); setJumpToken((x) => x + 1); }
@@ -872,10 +901,10 @@ export default function Reader() {
                   无法渲染：{docErr}
                   <div><button type="button" className="btn sm" onClick={() => (location.hash = "#/home")}>返回首页</button></div>
                 </div>
-              ) : doc ? (
+              ) : doc && layout ? (
                 <div className="canvas-inner" style={{ position: "relative" }}>
                   {continuous ? (
-                    <ContinuousPages doc={doc} scale={scale} viewRotate={viewRotate} pageNum={pageNum}
+                    <ContinuousPages doc={doc} layout={layout} viewportHeight={viewportHeight} viewRotate={viewRotate} pageNum={pageNum}
                                      jumpToken={jumpToken} scrollRef={scrollRef} onCurrentPage={setPageNum}
                                      needText highlight={highlight} onSelection={onSelection} />
                   ) : (
@@ -928,24 +957,11 @@ export default function Reader() {
           <span className="sb-total sb-lbl2">/ 共 {total || "?"} 页</span>
         </span>
         <button type="button" className="sb-btn" onClick={() => jump(pageNum + 1)} disabled={pageNum >= total} aria-label="下一页">›</button>
-        <button type="button" className="sb-btn" onClick={() => setScale((s) => Math.max(0.3, (Math.ceil(Math.round(s * 100) / 10) - 1) / 10))} aria-label="缩小">−</button>
-        <button type="button" className="sb-btn sb-zoom" onClick={() => {
-          setScale(1);
-          setJumpToken((n) => n + 1);
-          if (scrollRef.current) {
-            scrollRef.current.scrollLeft = 0;
-            if (!continuous) scrollRef.current.scrollTop = 0;
-          }
-        }} title="恢复到 100%" aria-label={`当前 ${Math.round(scale * 100)}%，恢复到 100%`}>{Math.round(scale * 100)}%</button>
-        <button type="button" className="sb-btn" onClick={() => setScale((s) => Math.min(4, (Math.floor(Math.round(s * 100) / 10) + 1) / 10))} aria-label="放大">＋</button>
-        <button type="button" className="sb-btn sb-fit" onClick={() => {
-          const box = scrollRef.current;
-          if (!box || !doc) return;
-          doc.getPage(pageNum).then((p) => {
-            const v1 = p.getViewport({ scale: 1, rotation: (p.rotate + viewRotate) % 360 });
-            setScale(+Math.min(3, (box.clientWidth - 48) / v1.width).toFixed(2));
-          });
-        }}>适应宽度</button>
+        <button type="button" className="sb-btn" disabled={scale <= 0.3} onClick={() => changeZoom(stepZoom(scale, -1))} aria-label="缩小">−</button>
+        <button type="button" className="sb-btn sb-zoom" onClick={() => changeZoom(1)}
+                title="恢复到 100%" aria-label={`当前 ${Math.round(scale * 100)}%，恢复到 100%`}>{Math.round(scale * 100)}%</button>
+        <button type="button" className="sb-btn" disabled={scale >= 3} onClick={() => changeZoom(stepZoom(scale, 1))} aria-label="放大">＋</button>
+        <button type="button" className="sb-btn sb-fit" aria-pressed={fit} onClick={() => changeZoom("fit")}>适应宽度</button>
         <button type="button" className="sb-btn sb-quiet" onClick={() => setContinuous((c) => !c)} aria-pressed={continuous} title="浏览模式">
           {continuous ? "连续" : "单页"}
         </button>
@@ -953,9 +969,9 @@ export default function Reader() {
       </footer>
 
       {/* 全屏预览 / 放映覆盖层（v0.2）：复用当前 doc，退出时回到离开时的页 */}
-      {immersive && doc && (
-        <ImmersiveLayer doc={doc} fileTitle={file.name} pageNum={pageNum} mode={immersive}
-                        initial={{ continuous, scale, viewRotate }} onExit={exitImmersive} />
+      {immersive && doc && sizes && (
+        <ImmersiveLayer doc={doc} sizes={sizes} fileTitle={file.name} pageNum={pageNum} mode={immersive}
+                        initial={{ continuous, zoom, viewRotate }} onExit={exitImmersive} />
       )}
 
       {printConfirm && (

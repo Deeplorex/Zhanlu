@@ -153,6 +153,7 @@ export type DocMode = "reader" | "pages" | "convert";
 export interface ReaderView {
   page?: number;
   scale?: number;
+  fitWidth?: boolean;
   continuous?: boolean;
   tab?: "thumbs" | "bookmarks" | "search";
   query?: string;

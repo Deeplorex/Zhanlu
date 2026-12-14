@@ -362,6 +362,8 @@
 .reader-side { width: 214px; flex: none; display: flex; flex-direction: column; min-height: 0; background: #fff; border: 1px solid var(--z-line); border-radius: 8px; overflow: hidden; }
 /* 三个左栏面板（缩略图/目录/查找文字）统一宽度；查找面板仅保留独立内边距 */
 .reader-side.side-overlay { position: absolute; z-index: 9; left: 12px; top: 12px; bottom: 12px; width: 214px; box-shadow: 8px 0 24px rgba(43, 38, 34, .14); }
+/* 129–130：浮层打开时仍保留 52 px 图标轨道和 12 px 间隔，避免适宽正文跳动。 */
+.reader-side.side-overlay + .canvas { margin-left: 64px; }
 .reader-side.side-search .side-body { padding: 19px 17px 14px; }
 .reader-body { position: relative; }
 .reader-side .side-head { display: flex; align-items: center; justify-content: flex-end; padding: 10px 10px 0; }
@@ -462,9 +464,9 @@
 .text-layer ::selection { background: rgba(154, 101, 73, .3); }
 .hl-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .hl-layer i { position: absolute; background: rgba(246, 214, 116, .55); border-radius: 2px; }
-.continuous-track { position: relative; width: 100%; }
-.continuous-slot { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; }
-.page-tag { color: var(--ink-3); font-size: 11px; }
+.continuous-track { position: relative; width: 100%; overflow-anchor: none; }
+.continuous-slot { position: absolute; left: 0; right: 0; }
+.continuous-slot .pdf-page { margin-bottom: 0; }
 .canvas .ofd-note { margin: auto; max-width: 560px; color: var(--z-muted); font-size: 13px; line-height: 1.8; padding: 30px; }
 .sel-popup { position: absolute; z-index: 20; display: flex; align-items: center; gap: 4px; background: var(--z-ink); color: #fff; border-radius: 8px; padding: 5px 8px; box-shadow: 0 8px 24px rgba(43, 38, 34, .3); }
 .sel-popup .sel-preview { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .8; margin-right: 4px; }
@@ -1076,8 +1078,8 @@
 .immersive-root.is-read { background: #221e1a; }
 .immersive-root.is-show { background: #14110f; }
 
-.immersive-canvas { flex: 1; overflow: auto; position: relative; display: flex; justify-content: center; padding: 56px 24px 72px; }
-.immersive-single { display: flex; justify-content: center; align-items: flex-start; width: max-content; min-width: 100%; padding-top: 8px; }
+.immersive-canvas { flex: 1; overflow: auto; position: relative; isolation: isolate; padding: 56px 0 72px; }
+.immersive-single { display: flex; justify-content: center; align-items: flex-start; width: max-content; min-width: 100%; padding: 8px 24px 0; }
 .immersive-stage { flex: 1; display: grid; place-items: center; padding: 40px 36px 72px; min-height: 0; }
 .immersive-root .pdf-page { box-shadow: 0 12px 48px rgba(0, 0, 0, .5); margin-bottom: 0; }
 
