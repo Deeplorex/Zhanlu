@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import SwordProgress, { swordPct } from "../../shared/SwordProgress";
 import { AppCtx } from "../../app/AppContext";
 import { openPath, uploadFiles } from "../../shared/api";
@@ -7,6 +7,8 @@ import { useNativeDrop } from "../../shared/nativeDrag";
 import { useJob } from "../../shared/workflow";
 import SaveLocationSelect, { type SaveMode } from "../../shared/SaveLocationSelect";
 import type { FileEntry } from "../../shared/types";
+import MergePaperFields from "./MergePaperFields";
+import { defaultPaper, mergePaperParams } from "./mergePaper";
 
 /** 输入行缩略图（135–136）：68×44 区域，显示该文件按页范围实际纳入合并的第一页，页图等比居中。
  *  page 为 null＝当前范围尚未通过校验：保留该文件上一次已校验的缩略图，避免编辑过程中闪烁；
@@ -29,6 +31,8 @@ export default function MergeTask() {
   const job = useJob("merge");
   const [items, setItems] = useState<{ file: FileEntry; range: string }[]>([]);
   const [name, setName] = useState("资料汇编.pdf");
+  const [paper, setPaper] = useState(defaultPaper);
+  const paperParams = React.useMemo(() => mergePaperParams(paper), [paper]);
   const [dir, setDir] = useState<string | null>(null);
   const [saveMode, setSaveMode] = useState<SaveMode>("default");
   const dirParam = saveMode === "source" ? "@source" : saveMode === "custom" ? dir || undefined : undefined;
@@ -53,15 +57,16 @@ export default function MergeTask() {
     }
   }, [taskSeed?.key]);
 
-  useEffect(() => {
-    if (!items.length) { job.setParams({}); return; }
+  // 页面尺寸与可提交参数一起更新，避免切换选项后的首帧仍可执行旧设置。
+  useLayoutEffect(() => {
+    if (!items.length || !paperParams) { job.setParams({}); return; }
     const params: Record<string, unknown> = {
       items: items.map((it) => ({ id: it.file.id, pages: it.range.trim() || undefined })),
-      name, dir: dirParam,
+      name, dir: dirParam, ...paperParams,
     };
     job.setParams(params);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, name, dirParam]);
+  }, [items, name, dirParam, paperParams]);
 
   const pageCount = job.preview?.outputs?.[0]?.pages;
   useEffect(() => {
@@ -102,12 +107,11 @@ export default function MergeTask() {
   };
 
   const doneFile = job.done?.status === "done" ? (job.done.result?.file as FileEntry | undefined) : undefined;
-  const pct = Math.round((job.task?.progress || 0) * 100);
   // 各输入文件按有效页范围实际纳入合并的第一页：由引擎解析并随预览返回，按文件 ID 对应，与重排后的行序无关
   const firstByFile = new Map((job.preview?.inputs || []).map((x) => [x.id, x]));
 
   return (
-    <div className="task-pad rise">
+    <div className="task-pad merge-task rise">
       <p className="page-kicker">合并 / 独立任务</p>
       <h1 className="page-title">合并 PDF</h1>
       <div className="task-grid">
@@ -164,7 +168,10 @@ export default function MergeTask() {
         </section>
 
         <aside className="task-side-card merge-check">
-          <h2>生成前核对</h2>
+          <div className="merge-heading">
+            <h2>生成前核对</h2>
+            {!doneFile && !job.busy && <p className="merge-estimate">预计生成 {pageCount || "—"} 页</p>}
+          </div>
           {doneFile ? (
             <div className="convert-done" role="status">
               <h3>合并完成</h3>
@@ -183,7 +190,7 @@ export default function MergeTask() {
             </div>
           ) : (
             <>
-              <p className="merge-estimate">预计生成 {pageCount || "—"} 页</p>
+              <MergePaperFields paper={paper} onChange={setPaper} preview={job.preview} />
               {job.previewError && <p className="wf-error">{job.previewError}</p>}
               {job.runError && <p className="wf-error" role="alert">{job.runError}</p>}
               {job.preview && !job.preview.ok && job.preview.error && <p className="wf-error">{job.preview.error}</p>}
@@ -195,9 +202,9 @@ export default function MergeTask() {
                 <SaveLocationSelect mode={saveMode} customDir={dir} onMode={setSaveMode} onCustomDir={setDir} />
                 {saveMode === "source" && items[0]?.file.source_dir && <p className="save-dir-hint" title={items[0].file.source_dir}>{items[0].file.source_dir}</p>}
               </div>
-              {job.preview?.outputs?.[0] && <p className="convert-preview">输出预览：{job.preview.outputs[0].name} · {job.preview.dir}</p>}
+              <p className="convert-preview">{job.preview?.outputs?.[0] && <>输出预览：{job.preview.outputs[0].name} · {job.preview.dir}</>}</p>
               <div className="merge-divider" />
-              <button type="button" className="merge-run" disabled={!job.preview?.ok || items.length < 2} onClick={run}>
+              <button type="button" className="merge-run" disabled={!paperParams || !job.preview?.ok || items.length < 2} onClick={run}>
                 开始合并
               </button>
             </>

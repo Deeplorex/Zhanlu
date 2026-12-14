@@ -926,9 +926,42 @@
 .merge-add:hover { border-color: var(--z-accent); color: var(--z-accent); }
 .merge-recent { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--z-line); }
 .merge-recent button { border: 0; background: none; color: var(--z-accent); cursor: pointer; font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.merge-estimate { color: var(--z-accent); font-size: 16px; font-weight: 600; margin-bottom: 6px; }
-.merge-divider { height: 1px; background: var(--z-line); margin: 14px 0; }
-.merge-run { display: block; width: 100%; height: 44px; border: 0; border-radius: 8px; background: var(--z-ink); color: #fff; font-size: 13.5px; cursor: pointer; }
+/* 合并：尺寸核对与输入保持独立，窄窗口沿用任务页的纵向堆叠。 */
+@media (min-width: 1041px) {
+  .merge-task .task-grid { grid-template-columns: minmax(0, 734fr) minmax(0, 446fr); }
+}
+.merge-task { font-family: "Noto Sans SC", var(--sans); }
+.merge-task .task-main-card, .merge-check { padding: 19px; }
+.merge-task h2 { font-size: 18px; line-height: 24px; }
+.merge-task .task-main-card h2 { margin-bottom: 16px; }
+.merge-task .merge-row { border: 1px solid var(--z-line); padding-block: 9.5px; }
+.merge-heading, .merge-label { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 8px; }
+.merge-heading { margin-bottom: 16px; }
+.merge-estimate { color: var(--z-accent); font-size: 14px; font-weight: 500; }
+.merge-check .field { min-width: 0; border: 0; margin: 0 0 12px; gap: 6px; line-height: 18px; }
+.merge-check legend { width: 100%; margin-bottom: 6px; }
+.merge-check .input, .merge-check .save-btn { height: 36px; padding-inline: 12px; border-radius: 6px; font-size: 13px; }
+.merge-check .wf-error, .merge-check .wf-warn { margin-bottom: 10px; overflow-wrap: anywhere; }
+.merge-check .field .wf-error { margin: 0; }
+.merge-check .convert-preview { min-height: 18px; }
+.merge-a4 { margin-left: 10px; border: 0; background: transparent; color: var(--z-accent); font-weight: 500; cursor: pointer; }
+.merge-a4:hover { text-decoration: underline; }
+.merge-paper-select, .merge-mm { position: relative; display: flex; align-items: center; }
+.merge-paper-select select { padding-right: 32px; cursor: pointer; }
+.merge-paper-select span, .merge-mm span { position: absolute; right: 12px; pointer-events: none; }
+.merge-mm span:first-child { left: 12px; right: auto; }
+.merge-mm .input { min-width: 0; padding: 0 40px 0 36px; }
+.merge-mm input[aria-invalid="true"] { border-color: var(--z-error); }
+.merge-options { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.merge-option { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; border: 1px solid var(--z-line); border-radius: 6px; font-size: 13px; color: var(--z-text); cursor: pointer; }
+.merge-option input { appearance: none; flex: none; width: 12px; height: 12px; border: 1px solid var(--z-muted); border-radius: 50%; cursor: pointer; }
+.merge-option:hover { border-color: var(--z-accent); }
+.merge-option:has(:checked) { color: var(--z-accent); border-color: var(--z-accent); background: var(--z-accent-soft); font-weight: 500; }
+.merge-option input:checked { background: var(--z-accent); border-color: var(--z-accent); }
+.merge-option:has(:focus-visible) { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+.merge-option input:focus-visible { outline: none; }
+.merge-divider { height: 1px; background: var(--z-line); margin: 12px 0; }
+.merge-run { display: block; width: 100%; height: 42px; border: 0; border-radius: 8px; background: var(--z-ink); color: #fff; font-size: 13.5px; cursor: pointer; }
 .merge-run:hover { opacity: .9; }
 .merge-run:disabled { opacity: .45; cursor: default; }
 

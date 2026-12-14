@@ -6,10 +6,20 @@
 
 from __future__ import annotations
 
+import math
 import re
+from collections.abc import Callable, Iterator
+from copy import copy
+from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PageObject, PdfReader, PdfWriter, Transformation
+from pypdf.errors import PdfReadError
+from pypdf.generic import (
+    ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, IndirectObject,
+    NameObject, NullObject, RectangleObject, StreamObject,
+)
 
 try:  # 渲染能力（PDF→图片 / OCR 前置），缺失时优雅降级
     import pypdfium2 as pdfium
@@ -148,8 +158,9 @@ def split_output_name(start: int, end: int, index: int, count: int) -> str:
 
 # ---------- 基础 ----------
 
-def _reader(path: Path, password: str | None = None) -> PdfReader:
-    reader = PdfReader(str(path), password=password) if password else PdfReader(str(path))
+def _reader(path: Path | BinaryIO, password: str | None = None) -> PdfReader:
+    source = str(path) if isinstance(path, Path) else path
+    reader = PdfReader(source, password=password) if password else PdfReader(source)
     if reader.is_encrypted and password is None:
         # 有些加密 PDF 空密码即可读
         try:
@@ -208,21 +219,341 @@ def _all_indices(path: Path, password: str | None = None) -> list[int]:
 
 # ---------- 拆分 / 合并 ----------
 
-def merge(parts: list[dict], out: Path) -> Path:
+_PT_PER_MM = 72 / 25.4
+_MERGE_PAPER = {"a4": (210.0, 297.0), "a3": (297.0, 420.0)}
+_PAGE_ROTATION = {
+    0: (1, 0, 0, 1),
+    90: (0, -1, 1, 0),
+    180: (-1, 0, 0, -1),
+    270: (0, 1, -1, 0),
+}
+
+
+@dataclass(frozen=True)
+class MergeLayout:
+    page_size: str = "original"
+    orientation: str = "auto"
+    scale_mode: str = "fit"
+    custom_mm: tuple[float, float] | None = None
+
+    def target(self, source: tuple[float, float], first: tuple[float, float]) -> tuple[float, float]:
+        """确定输出页可见尺寸（pt），自动方向仅对标准纸张逐页跟随。"""
+        if self.page_size == "original":
+            return source
+        if self.page_size == "first":
+            width, height = first
+        else:
+            size_mm = self.custom_mm if self.page_size == "custom" else _MERGE_PAPER[self.page_size]
+            assert size_mm is not None
+            width, height = (value * _PT_PER_MM for value in size_mm)
+        if self.orientation == "portrait":
+            return min(width, height), max(width, height)
+        if self.orientation == "landscape":
+            return max(width, height), min(width, height)
+        if self.page_size in _MERGE_PAPER and source[0] > source[1]:
+            return height, width
+        return width, height
+
+
+def merge_layout(params: dict) -> MergeLayout:
+    page_size = params.get("page_size", "original")
+    if page_size not in ("original", "a4", "a3", "first", "custom"):
+        raise OpError("请选择有效的页面尺寸")
+    if page_size == "original":
+        return MergeLayout()
+    orientation = params.get("orientation", "auto")
+    if orientation not in ("auto", "portrait", "landscape"):
+        raise OpError("请选择有效的页面方向")
+    scale_mode = params.get("scale_mode", "fit")
+    if scale_mode not in ("fit", "shrink"):
+        raise OpError("请选择有效的内容缩放方式")
+    custom_mm = None
+    if page_size == "custom":
+        width, height = params.get("width_mm"), params.get("height_mm")
+        if not all(type(n) in (int, float) and 10 <= n <= 5080 for n in (width, height)):
+            raise OpError("自定义页面宽度和高度均须为 10–5080 mm 的数字")
+        custom_mm = (float(width), float(height))
+    return MergeLayout(page_size, orientation, scale_mode, custom_mm)
+
+
+@dataclass(frozen=True)
+class _MergePageGeometry:
+    clip: tuple[float, float, float, float]
+    rotation: int
+    unit: float
+
+    @property
+    def size(self) -> tuple[float, float]:
+        x0, y0, x1, y1 = self.clip
+        width, height = (x1 - x0) * self.unit, (y1 - y0) * self.unit
+        return (height, width) if self.rotation % 180 else (width, height)
+
+
+def _merge_page_geometry(page: PageObject) -> _MergePageGeometry:
+    # 阅读器显示 MediaBox 与 CropBox 的交集，随后应用 /Rotate 和 /UserUnit。
+    media, crop = page.mediabox, page.cropbox
+    x0 = max(min(media.left, media.right), min(crop.left, crop.right))
+    y0 = max(min(media.bottom, media.top), min(crop.bottom, crop.top))
+    x1 = min(max(media.left, media.right), max(crop.left, crop.right))
+    y1 = min(max(media.bottom, media.top), max(crop.bottom, crop.top))
+    rotation = page.rotation % 360
+    unit = float(page["/UserUnit"]) if "/UserUnit" in page else 1.0
+    geometry = _MergePageGeometry((float(x0), float(y0), float(x1), float(y1)), rotation, unit)
+    if rotation not in _PAGE_ROTATION or unit <= 0 or not all(
+        math.isfinite(length) and length > 0 for length in geometry.size
+    ):
+        raise OpError("PDF 包含无法识别的页面尺寸或旋转角度")
+    return geometry
+
+
+def _merge_selected_sizes(parts: list[dict]) -> Iterator[tuple[float, float]]:
+    for part in parts:
+        path = Path(part["path"])
+        try:
+            with path.open("rb") as stream:
+                reader = _reader(stream, part.get("password"))
+                total = len(reader.pages)
+                indices = parse_pages(part.get("pages"), total)
+                for index in indices if indices is not None else range(total):
+                    yield _merge_page_geometry(reader.pages[index]).size
+        except (OSError, PdfReadError) as exc:
+            name = (part.get("entry") or {}).get("name", path.name)
+            raise OpError(f"无法读取 PDF 页面尺寸：{name}") from exc
+
+
+def merge_size_preview(parts: list[dict], layout: MergeLayout) -> dict:
+    source_sizes = list(_merge_selected_sizes(parts))
+    first = source_sizes[0]
+    # 1 pt 内的同方向尺寸视为同类，避免同一规格因 PDF 导出精度不同而被重复计数。
+    groups: dict[tuple[int, int, bool], tuple[float, float]] = {}
+    for width, height in sorted(set(source_sizes)):
+        x, y, wide = math.floor(width), math.floor(height), width > height
+        nearby = ((x + dx, y + dy, wide) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+        if not any(abs(groups[key][0] - width) <= 1 and abs(groups[key][1] - height) <= 1
+                   for key in nearby if key in groups):
+            groups[x, y, wide] = (width, height)
+    output_sizes = [layout.target(size, first) for size in source_sizes]
+    return {
+        "size_count": len(groups),
+        "target_mm": (None if layout.page_size == "original" else
+                      [round(dim / _PT_PER_MM, 1) for dim in output_sizes[0]]),
+        "mixed_orientation": (any(w > h for w, h in output_sizes) and
+                              any(h > w for w, h in output_sizes)),
+    }
+
+
+def _transformed_rect(transform: Transformation, box) -> RectangleObject:
+    # 两个对角点足够处理平移、等比缩放以及 90 度整数倍旋转。
+    x0, y0 = transform.apply_on((float(box[0]), float(box[1])))
+    x1, y1 = transform.apply_on((float(box[2]), float(box[3])))
+    return RectangleObject((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
+
+
+def _layout_merge_page(writer: PdfWriter, page: PageObject, source: _MergePageGeometry,
+                       target: tuple[float, float], scale_mode: str) -> Transformation:
+    # PDF 默认坐标上限为 14400 pt，超幅的「以第一页为准」通过 /UserUnit 保持实际尺寸。
+    out_unit = max(1.0, max(target) / 14400)
+    width, height = (dim / out_unit for dim in target)
+    source_width, source_height = source.size
+    scale = min(target[0] / source_width, target[1] / source_height)
+    if scale_mode == "shrink":
+        scale = min(1.0, scale)
+    a, b, c, d = _PAGE_ROTATION[source.rotation]
+    factor = scale * source.unit / out_unit
+    transform = Transformation((a * factor, b * factor, c * factor, d * factor, 0, 0))
+    drawn = _transformed_rect(transform, source.clip)
+    transform = transform.translate((width - float(drawn.width)) / 2 - float(drawn.left),
+                                    (height - float(drawn.height)) / 2 - float(drawn.bottom))
+    content = page.get("/Contents")
+    if content is not None and not isinstance(resolved := content.get_object(), NullObject):
+        # 给原内容加坐标变换和可见区域裁切。保留原字形、图像和矢量流，也不改写共用的内容对象。
+        def stream(data: bytes):
+            obj = DecodedStreamObject()
+            obj.set_data(data)
+            return writer._add_object(obj)
+
+        x0, y0, x1, y1 = source.clip
+        matrix = " ".join(f"{n:.12f}" for n in transform.ctm)
+        clip = " ".join(f"{n:.12f}" for n in (x0, y0, x1 - x0, y1 - y0))
+        original_streams = list(resolved) if isinstance(resolved, ArrayObject) else [content]
+        page[NameObject("/Contents")] = ArrayObject([
+            stream(f"q\n{matrix} cm\n{clip} re W n\n".encode("ascii")),
+            *original_streams, stream(b"\nQ\n"),
+        ])
+    page.rotation = 0
+    for key in ("/MediaBox", "/CropBox", "/BleedBox", "/TrimBox", "/ArtBox"):
+        if key in page or key in ("/MediaBox", "/CropBox"):
+            page[NameObject(key)] = RectangleObject((0, 0, width, height))
+    if out_unit > 1:
+        page[NameObject("/UserUnit")] = FloatObject(out_unit)
+        if writer.pdf_header < "%PDF-1.6":
+            writer.pdf_header = "%PDF-1.6"
+    else:
+        page.pop("/UserUnit", None)
+    _layout_merge_annotations(writer, page, transform, source.rotation)
+    return transform
+
+
+def _layout_merge_annotations(writer: PdfWriter, page: PageObject, transform: Transformation,
+                              rotation: int) -> None:
+    def points(values: ArrayObject) -> ArrayObject:
+        return ArrayObject(FloatObject(v) for i in range(0, len(values), 2)
+                           for v in transform.apply_on((float(values[i]), float(values[i + 1]))))
+
+    for ref in page.annotations or ():
+        ann = ref.get_object()
+        if not isinstance(ann, DictionaryObject):
+            continue
+        rect = ann.get("/Rect")
+        if rect is not None and _is_number_array(rect := rect.get_object()) and len(rect) == 4:
+            ann[NameObject("/Rect")] = _transformed_rect(transform, rect)
+        for key in ("/QuadPoints", "/L", "/CL", "/Vertices"):
+            values = ann.get(key)
+            if values is not None and _is_number_array(values := values.get_object()) and len(values) % 2 == 0:
+                ann[NameObject(key)] = points(values)
+        ink = ann.get("/InkList")
+        if ink is not None and isinstance(ink := ink.get_object(), ArrayObject):
+            strokes = [stroke.get_object() for stroke in ink]
+            if all(_is_number_array(stroke) and len(stroke) % 2 == 0 for stroke in strokes):
+                ann[NameObject("/InkList")] = ArrayObject(points(stroke) for stroke in strokes)
+        flags = ann.get("/F")
+        no_rotate = flags is not None and isinstance(flags := flags.get_object(), int) and flags & 16
+        if rotation and not no_rotate and "/AP" in ann:
+            a, b, c, d = _PAGE_ROTATION[rotation]
+            _rotate_merge_appearance(writer, ann, Transformation((a, b, c, d, 0, 0)))
+
+
+def _is_number_array(values) -> bool:
+    return isinstance(values, ArrayObject) and all(
+        isinstance(value, (int, float)) and math.isfinite(value) for value in values
+    )
+
+
+def _rotate_merge_appearance(writer: PdfWriter, ann: DictionaryObject, rotation: Transformation) -> None:
+    def rotated(value):
+        obj = value.get_object()
+        if not isinstance(obj, StreamObject):
+            return value
+        current = obj.get("/Matrix")
+        if current is None:
+            matrix = rotation
+        elif _is_number_array(current := current.get_object()) and len(current) == 6:
+            matrix = Transformation(tuple(float(n) for n in current)).transform(rotation)
+        else:
+            return value
+        # 外观流可能被多页共用，仅对当前页接入旋转后的副本。
+        stream = copy(obj)
+        stream.indirect_reference = None
+        stream[NameObject("/Matrix")] = ArrayObject(FloatObject(n) for n in matrix.ctm)
+        return writer._add_object(stream)
+
+    appearances = ann["/AP"]
+    if isinstance(appearances, DictionaryObject):
+        adjusted = DictionaryObject()
+        for key, value in appearances.items():
+            states = value.get_object()
+            if isinstance(states, DictionaryObject) and not isinstance(states, StreamObject):
+                adjusted[key] = DictionaryObject({k: rotated(v) for k, v in states.items()})
+            else:
+                adjusted[key] = rotated(value)
+        ann[NameObject("/AP")] = adjusted
+
+
+def _merge_local_destinations(writer: PdfWriter) -> Iterator[ArrayObject]:
+    def destination(obj):
+        if not isinstance(obj, DictionaryObject):
+            return None
+        if "/Dest" in obj:
+            return obj["/Dest"]
+        action = obj.get("/A")
+        if action is not None and isinstance(action := action.get_object(), DictionaryObject):
+            if action.get("/S") == "/GoTo" and "/D" in action:
+                return action["/D"]
+        return None
+
+    for page in writer.pages:
+        for annotation in page.annotations or ():
+            target = destination(annotation.get_object())
+            if isinstance(target, ArrayObject):
+                yield target
+    root = writer.root_object
+    if "/Names" in root and "/Dests" in root["/Names"]:
+        for ref in writer.get_named_dest_root()[1::2]:
+            target = ref.get_object()
+            if isinstance(target, ArrayObject):
+                yield target
+    outline = root.get("/Outlines")
+    pending = [outline] if outline is not None else []
+    seen: set[int] = set()
+    while pending:
+        obj = pending.pop().get_object()
+        if not isinstance(obj, DictionaryObject) or id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        target = destination(obj)
+        if isinstance(target, ArrayObject):
+            yield target
+        pending.extend(obj[key] for key in ("/First", "/Next") if key in obj)
+
+
+def _transform_merge_destinations(writer: PdfWriter, transforms: dict) -> None:
+    def mapped(value, factor: float, offset: float):
+        return FloatObject(float(value) * factor + offset) if isinstance(value, (int, float)) else value
+
+    seen: set[int] = set()
+    for dest in _merge_local_destinations(writer):
+        if id(dest) in seen or len(dest) < 2 or not isinstance(dest[0], IndirectObject):
+            continue
+        transform = transforms.get(dest[0])
+        if transform is None:
+            continue
+        seen.add(id(dest))
+        a, b, c, d, e, f = transform.ctm
+        mode = dest[1]
+        if mode == "/XYZ" and len(dest) >= 4:
+            x, y = dest[2:4]
+            dest[2:4] = (mapped(x, a, e), mapped(y, d, f)) if a else (mapped(y, c, e), mapped(x, b, f))
+        elif mode in ("/FitH", "/FitBH", "/FitV", "/FitBV") and len(dest) >= 3:
+            if mode.endswith("H"):
+                dest[2] = mapped(dest[2], d, f) if a else mapped(dest[2], c, e)
+            else:
+                dest[2] = mapped(dest[2], a, e) if a else mapped(dest[2], b, f)
+            if not a:
+                dest[1] = NameObject(mode[:-1] + ("V" if mode.endswith("H") else "H"))
+        elif mode == "/FitR" and len(dest) >= 6 and _is_number_array(ArrayObject(dest[2:6])):
+            dest[2:6] = _transformed_rect(transform, dest[2:6])
+
+
+def merge(parts: list[dict], out: Path, *, layout: MergeLayout = MergeLayout(),
+          check: Callable[[], None] | None = None) -> Path:
     """parts: [{path, pages?: '1-3', password?: str}] → 合并输出。"""
     writer = PdfWriter()
     for part in parts:
+        if check:
+            check()
         p = Path(part["path"])
         reader = _reader(p, part.get("password"))
         total = len(reader.pages)
         idx = parse_pages(part.get("pages"), total)
         if idx is None:
             idx = list(range(total))
+        before = len(writer.pages)
         try:
-            writer.append(reader, pages=list(idx), import_outline=True)
+            writer.append(reader, pages=idx, import_outline=True)
         except Exception:  # noqa: BLE001
-            for i in idx:
+            # append() 可在复制页面后因大纲等附加数据失败，补齐缺少的页即可。
+            for i in idx[len(writer.pages) - before:]:
                 writer.add_page(reader.pages[i])
+    if layout.page_size != "original":
+        first = _merge_page_geometry(writer.pages[0]).size
+        transforms = {}
+        for page in writer.pages:
+            if check:
+                check()
+            source = _merge_page_geometry(page)
+            transforms[page.indirect_reference] = _layout_merge_page(
+                writer, page, source, layout.target(source.size, first), layout.scale_mode)
+        _transform_merge_destinations(writer, transforms)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
         writer.write(f)

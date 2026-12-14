@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import SwordProgress, { swordPct } from "./SwordProgress";
 import { cancelTask, jobsPreview, jobsRun, openPath, pickFolder, waitTask } from "./api";
 import type { FileEntry, JobPreview, Task } from "./types";
@@ -33,11 +33,12 @@ export function useJob(kind: string) {
     }
   }, [kind]);
 
-  useEffect(() => {
-    if (!Object.keys(params).length) return;
+  // 新参数显示前令旧预览失效。参数清空时也要阻止在途响应重新启用执行按钮。
+  useLayoutEffect(() => {
     ++seq.current;
     setPreview(null);
     setPreviewError(null);
+    if (!Object.keys(params).length) return;
     const t = setTimeout(() => refreshPreview(params), 220);
     return () => clearTimeout(t);
   }, [params, refreshPreview]);

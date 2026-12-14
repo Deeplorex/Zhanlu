@@ -283,6 +283,7 @@ def _merge_parts(params: dict):
 
 def preview_merge(params: dict) -> dict:
     parts = _merge_parts(params)
+    sizes = pdfops.merge_size_preview(parts, pdfops.merge_layout(params))
     name = _safe_name(str(params.get("name") or "合并卷宗.pdf"))
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
@@ -294,11 +295,13 @@ def preview_merge(params: dict) -> dict:
     # 各输入文件实际纳入合并的第一页及其对应的页范围原文，供输入行缩略图按文件 ID 对应
     result["inputs"] = [{"id": pt["entry"]["id"], "pages": str(pt["pages"] or "").strip() or None,
                          "first": pt["first"], "count": pt["count"]} for pt in parts]
+    result.update(sizes)
     return result
 
 
 def run_merge(params: dict, ctx) -> dict:
     parts = _merge_parts(params)
+    layout = pdfops.merge_layout(params)
     name = _safe_name(str(params.get("name") or "合并卷宗.pdf"))
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
@@ -306,7 +309,7 @@ def run_merge(params: dict, ctx) -> dict:
     _require_writable(d)
     ctx.progress(0.1, "读取页面")
     tmp_out = ctx.temp_root / name
-    pdfops.merge([{"path": pt["path"], "pages": pt["pages"]} for pt in parts], tmp_out)
+    pdfops.merge(parts, tmp_out, layout=layout, check=ctx.check)
     ctx.check()
     entry_out = _deliver_numbered(tmp_out, d, name, ctx=ctx)
     ctx.output(entry_out)

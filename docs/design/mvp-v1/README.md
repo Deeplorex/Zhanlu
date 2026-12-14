@@ -2,6 +2,18 @@
 
 [打开 06 · 现行交互改版](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=52-2)。这是迁移后首版开发的界面基线。`03 · 核心界面（历史参考·非开发基线）`、`04 · MVP 完整场景（历史参考·非开发基线）` 保留作历史场景参考，旧画板也已逐一标记。现行改版画板由可编辑文字与图层构成，沿用现有配色与视觉气质。设计描述目标产品，不暗示现有代码已经达到发布标准。
 
+## 2026-12-14 合并 PDF 的页面尺寸
+
+画板 169–178 更新独立合并任务的「生成前核对」。135–136 继续作为源页缩略图参考。点击 169 或 170 的「统一为 A4 纵向」可进入相同宽度的核对状态。见[交互说明](interaction-2026-10.md#合并时的页面尺寸)。
+
+| 状态 | 1280 px | 840 px |
+| --- | --- | --- |
+| 保持原尺寸，提示混排 | [169](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=313-11792) | [170](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=313-11935) |
+| A4 纵向，等比适应 | [171](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=313-12077) | [172](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=313-12241) |
+| 自定义宽高，仅缩小 | [173](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=314-12036) | [174](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=314-12210) |
+| 自动方向示例 | [175 以第一页为准](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=314-12383) | [176 A3 横竖混排](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=314-12548) |
+| 自定义宽度越界 | [177](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=314-12712) | [178](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=314-12885) |
+
 ## 2026-11-24 PDF 页面整理
 
 在当前 PDF 的「页面 → 整理当前 PDF」中插入、复制、移动、旋转和删除页面。137–168 是页面操作和另存的现行画板，131–132 继续提供尺寸与旋转预览参考。示例原型从选中第 4 页开始，分别演示插入或移动、预览结果及另存核对。见[交互说明](./interaction-2026-10.md#页面与拆分)和[开发提示词](./page-organize-development-prompt.md)。

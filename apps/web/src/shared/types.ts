@@ -98,6 +98,10 @@ export interface JobPreview {
   numbered?: boolean;
   /** 合并：各输入文件按页范围实际纳入合并的第一页及其页范围原文（按文件 ID 对应） */
   inputs?: { id: string; pages: string | null; first: number; count: number }[];
+  /** 合并所选源页尺寸种类、首张输出纸张（毫米）及输出是否横竖混排。 */
+  size_count?: number;
+  target_mm?: [number, number] | null;
+  mixed_orientation?: boolean;
 }
 
 export interface AiSource {
