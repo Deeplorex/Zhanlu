@@ -4,12 +4,15 @@ import { cancelTask, get, jobsRun, post, waitTask } from "../../shared/api";
 import SwordProgress from "../../shared/SwordProgress";
 import type { AiConfig, LocalAiStatus, Task } from "../../shared/types";
 
-type Panel = "model" | "ocr" | "files" | "local" | "remote-list" | "remote-add";
+type Panel = "model" | "ocr" | "files" | "local" | "remote-list" | "remote-add" | "remote-edit";
 
 const PANEL_CRUMB: Record<Panel, string> = {
   model: "模型与 AI", ocr: "文字识别", files: "文件与输出",
   local: "模型与 AI / 本地模型", "remote-list": "模型与 AI / 远程模型", "remote-add": "模型与 AI / 远程模型",
+  "remote-edit": "模型与 AI / 远程模型",
 };
+
+const EMPTY_DRAFT = { name: "", protocol: "openai", baseurl: "", model: "", key: "" };
 
 /** 设置（Figma 38/39/50/51）：分类左卡 + 当前状态横幅 + 远程模型的添加/管理两个子页。 */
 export default function Settings() {
@@ -19,7 +22,11 @@ export default function Settings() {
   const [active, setActive] = useState<string | null>(null);
   const [prefer, setPrefer] = useState<"cloud" | "local">("cloud");
   const [effectiveId, setEffectiveId] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ name: "", protocol: "openai", baseurl: "", model: "", key: "" });
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  /** 正在编辑的远程连接；null = 当前是添加 */
+  const [editId, setEditId] = useState<string | null>(null);
+  /** 回到连接列表后要把焦点还给哪条连接的「编辑」按钮 */
+  const focusBackIdRef = React.useRef<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; ok: boolean; message: string; ms?: number } | null>(null);
   const [pullTask, setPullTask] = useState<Task | null>(null);
@@ -66,7 +73,13 @@ export default function Settings() {
       setActive(savedActive);
       setEffectiveId(savedActive || nextConfigs.find((x) => isLocalCfg(x) === ((pref ?? prefer) === "local"))?.id || nextConfigs[0]?.id || null);
       refreshEngines();
-    } catch (e) { toast(`保存失败：${(e as Error).message}`, true); }
+      return true;
+    } catch (e) { toast(`保存失败：${(e as Error).message}`, true); return false; }
+  };
+
+  const resetForm = () => {
+    setDraft(EMPTY_DRAFT);
+    setEditId(null);
   };
 
   const addRemote = async () => {
@@ -79,11 +92,45 @@ export default function Settings() {
       model: draft.model.trim(),
       key: draft.key || undefined,
     } as AiConfig;
-    await saveConfigs([...configs, cfg]);
-    setDraft({ name: "", protocol: "openai", baseurl: "", model: "", key: "" });
+    if (!(await saveConfigs([...configs, cfg]))) return;
+    resetForm();
     setTestResult(null);
     setPanel("remote-list");
     toast("连接已保存；可先测试连接再设为默认模型");
+  };
+
+  const startEdit = (c: AiConfig) => {
+    setEditId(c.id);
+    setDraft({ name: c.name || "", protocol: c.protocol, baseurl: c.baseurl, model: c.model, key: "" });
+    setPanel("remote-edit");
+  };
+
+  const saveEdit = async () => {
+    if (!draft.baseurl.trim() || !draft.model.trim()) return toast("BaseURL 和模型名必填", true);
+    // 沿用原 id 原位更新，默认模型引用不变。密钥留空时不下发 key（已是加密密文，前端拿不到明文），
+    // 引擎按 id 保留原密钥；填了才替换。
+    const key = draft.key.trim();
+    const next = configs.map((c) => c.id !== editId ? c : {
+      ...c,
+      name: draft.name.trim() || draft.model.trim(),
+      protocol: draft.protocol,
+      baseurl: draft.baseurl.trim(),
+      model: draft.model.trim(),
+      ...(key ? { key } : {}),
+    });
+    if (!(await saveConfigs(next))) return;
+    focusBackIdRef.current = editId;
+    resetForm();
+    setTestResult(null); // 旧检测结果对应修改前的配置
+    setPanel("remote-list");
+    toast("连接已更新；可重新测试连接");
+  };
+
+  /** 离开添加/编辑表单：未保存的输入丢弃，编辑态把焦点还给触发它的「编辑」按钮。 */
+  const leaveForm = () => {
+    if (editId) focusBackIdRef.current = editId;
+    resetForm();
+    setPanel(remoteConfigs.length ? "remote-list" : "model");
   };
 
   const test = async (id: string) => {
@@ -170,8 +217,10 @@ export default function Settings() {
   const remoteConfigs = configs.filter((c) => !isLocalCfg(c));
   const pageHead: Record<Panel, string> = {
     model: "设置", ocr: "设置", files: "设置", local: "设置",
-    "remote-list": "管理远程模型", "remote-add": "添加远程模型",
+    "remote-list": "管理远程模型", "remote-add": "添加远程模型", "remote-edit": "编辑远程模型",
   };
+  const editing = panel === "remote-edit";
+  const editTarget = editing ? configs.find((c) => c.id === editId) : undefined;
 
   return (
     <div className="settings rise">
@@ -181,7 +230,7 @@ export default function Settings() {
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="设置分类">
           <h2>分类</h2>
-          <button type="button" className={["model", "local", "remote-list", "remote-add"].includes(panel) ? "on" : ""} onClick={() => setPanel("model")}>
+          <button type="button" className={["model", "local", "remote-list", "remote-add", "remote-edit"].includes(panel) ? "on" : ""} onClick={() => setPanel("model")}>
             <strong>模型与 AI</strong>
           </button>
           <button type="button" className={panel === "ocr" ? "on" : ""} onClick={() => setPanel("ocr")}>
@@ -385,11 +434,19 @@ export default function Settings() {
                         <strong>{c.name}</strong>
                         <span className="remote-conn-state">已保存 · 尚未发送文档</span>
                         <small>{protoName} · {c.model} · {host}</small>
-                        <small>密钥：{c.has_key ? `已保存（${c.key_masked || "已加密"}）` : "未设置"}</small>
+                        <small className="remote-conn-key">密钥：{c.has_key ? `已保存（${c.key_masked || "已加密"}）` : "未设置"}</small>
                       </div>
                       <div className="cfg-actions">
-                        <button type="button" className="btn" disabled={testing === c.id} onClick={() => test(c.id)}>
+                        <button type="button" className="btn conn-test" disabled={testing === c.id} onClick={() => test(c.id)}>
                           {testing === c.id ? "测试中…" : "测试连接"}
+                        </button>
+                        <button type="button" className="btn" aria-label={`编辑连接 ${c.name || c.model}`}
+                                ref={(el) => {
+                                  // 从编辑表单回到列表时，焦点落回这条连接的「编辑」按钮
+                                  if (el && focusBackIdRef.current === c.id) { el.focus(); focusBackIdRef.current = null; }
+                                }}
+                                onClick={() => startEdit(c)}>
+                          编辑
                         </button>
                         <button type="button" className="btn ghost"
                                 onClick={() => { setTestResult(null); void saveConfigs(configs.filter((x) => x.id !== c.id), active === c.id ? null : active); }}>
@@ -431,17 +488,17 @@ export default function Settings() {
             </div>
           </section>}
 
-          {panel === "remote-add" && <section className="settings-card">
-            <button type="button" className="settings-back-link" onClick={() => setPanel(remoteConfigs.length ? "remote-list" : "model")}>← 模型与 AI</button>
-            <h2>连接到远程模型</h2>
+          {(panel === "remote-add" || panel === "remote-edit") && <section className="settings-card">
+            <button type="button" className="settings-back-link" onClick={leaveForm}>{editing ? "← 已保存的连接" : "← 模型与 AI"}</button>
+            <h2>{editing ? "编辑连接信息" : "连接到远程模型"}</h2>
             <p className="settings-card-sub">连接名称便于识别；协议、服务地址、模型 ID 和密钥用于连接。</p>
 
             <div className="settings-banner">
-              <small>先保存连接，再测试是否可用。此处不会上传当前 PDF。</small>
+              <small>{editing ? "保存后可重新测试连接。此处不会上传当前 PDF。" : "先保存连接，再测试是否可用。此处不会上传当前 PDF。"}</small>
             </div>
 
             <div className="cfg-form">
-              <label>连接名称<input className="input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：工作用模型" /></label>
+              <label>连接名称<input className="input" autoFocus={editing} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：工作用模型" /></label>
               <label>协议
                 <select className="input" value={draft.protocol} onChange={(e) => setDraft({ ...draft, protocol: e.target.value })}>
                   {(protocols.length ? protocols : [{ id: "openai", name: "OpenAI · Chat Completions" }, { id: "openai-responses", name: "OpenAI · Responses" }, { id: "anthropic", name: "Anthropic" }])
@@ -453,15 +510,18 @@ export default function Settings() {
               </label>
               <label style={{ gridColumn: "1 / -1" }}>服务地址 Base URL<input className="input" value={draft.baseurl} onChange={(e) => setDraft({ ...draft, baseurl: e.target.value })} placeholder="https://api.example.com/v1" /></label>
               <label>模型 ID<input className="input" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="例如：model-id" /></label>
-              <label>API 密钥<input className="input" type="password" value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} placeholder="粘贴密钥（输入时隐藏）" /></label>
+              <label>API 密钥<input className="input" type="password" value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })}
+                placeholder={editing && editTarget?.has_key ? `已保存（${editTarget.key_masked || "已加密"}），留空则不修改` : "粘贴密钥（输入时隐藏）"} /></label>
             </div>
             {protocols.find((p) => p.id === draft.protocol)?.hint && (
               <p className="note">{protocols.find((p) => p.id === draft.protocol)!.hint}</p>
             )}
-            <p className="note">密钥在本机加密保存。保存与连接检测不会发送 PDF 内容。</p>
+            <p className="note">{editing && editTarget?.has_key
+              ? "密钥在本机加密保存；留空保留原密钥。保存与连接检测不会发送 PDF 内容。"
+              : "密钥在本机加密保存。保存与连接检测不会发送 PDF 内容。"}</p>
             <div className="cfg-actions-row">
-              <button type="button" className="btn" onClick={() => setPanel(remoteConfigs.length ? "remote-list" : "model")}>取消</button>
-              <button type="button" className="btn copper" onClick={addRemote}>保存配置</button>
+              <button type="button" className="btn" onClick={leaveForm}>取消</button>
+              <button type="button" className="btn copper" onClick={editing ? saveEdit : addRemote}>{editing ? "保存修改" : "保存配置"}</button>
             </div>
           </section>}
         </div>

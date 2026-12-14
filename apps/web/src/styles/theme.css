@@ -186,11 +186,16 @@
 /* 设置：远程模型管理（51）*/
 .settings-back-link { align-self: flex-start; border: 0; background: none; color: var(--z-accent); font-size: 13px; cursor: pointer; padding: 0; margin-bottom: 6px; }
 .settings-back-link:hover { text-decoration: underline; }
-.remote-conn { display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 1px solid var(--z-line); border-radius: 10px; padding: 16px 18px; }
-.remote-conn-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.remote-conn-copy strong { font-size: 17px; font-weight: 700; color: var(--z-ink); }
-.remote-conn-state { color: var(--ok); font-size: 12px; font-weight: 500; }
-.remote-conn-copy small { color: var(--z-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 已保存的远程连接卡片（51/54）：信息成列靠左，操作组靠右成一行；按钮固定宽度，不随文案收缩 */
+.remote-conn { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border: 1px solid var(--z-line); border-radius: 8px; padding: 11px 21px 17px 16px; }
+.remote-conn-copy { display: flex; flex-direction: column; min-width: 0; }
+.remote-conn-copy strong { font-size: 16px; font-weight: 700; line-height: 22px; color: var(--z-ink); }
+.remote-conn-state { color: var(--ok); font-size: 12px; font-weight: 500; line-height: 18px; margin-top: 4px; }
+.remote-conn-copy small { color: var(--z-muted); font-size: 12px; line-height: 18px; margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-conn-copy small.remote-conn-key { font-size: 11px; line-height: 16px; margin-top: 6px; }
+.remote-conn .cfg-actions { flex: none; margin-top: 6px; }
+.remote-conn .cfg-actions .btn { flex: none; justify-content: center; width: 86px; padding: 0; }
+.remote-conn .cfg-actions .btn.conn-test { width: 110px; }
 .settings-banner.test-ok strong { color: var(--ok); }
 .settings-banner.test-bad strong { color: var(--danger); }
 .settings-banner.confirm-note { background: var(--z-accent-soft); }
@@ -1043,7 +1048,15 @@
   .settings-nav h2, .settings-nav-divider, .settings-nav-note { display: none; }
   .settings-nav button { flex: 1; align-items: center; text-align: center; padding: 10px 8px; }
   .settings-nav button small { display: none; }
-  .remote-conn { flex-direction: column; align-items: stretch; }
+  /* 54：连接卡片仍是一行，信息字号收紧，按钮 102 / 76 */
+  .remote-conn { padding: 9px 15px 17px 13px; }
+  .remote-conn-copy strong { font-size: 14px; line-height: 20px; }
+  .remote-conn-state { font-size: 11px; line-height: 16px; }
+  .remote-conn-copy small { font-size: 11px; line-height: 16px; }
+  .remote-conn-copy small.remote-conn-key { font-size: 10px; line-height: 14px; }
+  .remote-conn .cfg-actions { gap: 10px; margin-top: 3px; }
+  .remote-conn .cfg-actions .btn { width: 76px; }
+  .remote-conn .cfg-actions .btn.conn-test { width: 102px; }
   .pages-scroll { margin-left: 0; margin-right: 0; padding: 0; } /* 138：网格区占满内容宽，卡片自左缘、自操作栏下 13 px 排起 */
   .pages-grid { grid-template-columns: repeat(4, minmax(0, 155px)); column-gap: 42px; justify-content: start; } /* 132：840 下四列 */
   /* 840 转换右栏 298（Figma 66），气泡/Chat 移到面板左侧 16 */

@@ -98,3 +98,11 @@ def unprotect_secret(token: str) -> str:
         except OSError:
             return ""
     return _legacy_deobfuscate(token)
+
+
+def mask_secret(secret: str) -> str:
+    """密钥掩码：对明文脱敏，保留首尾各 4 位，便于认出保存的是哪一把密钥。
+
+    不足 16 位时全部隐藏——首尾各留 4 位等于泄露大半把密钥，掩码反而成了泄露。
+    """
+    return secret[:4] + "••••" + secret[-4:] if len(secret) >= 16 else "••••"

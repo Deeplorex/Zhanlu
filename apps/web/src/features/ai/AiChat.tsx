@@ -149,6 +149,9 @@ export default function AiChat({ home }: { home?: boolean }) {
   }, [localVariants, remoteVariants, selectedModelId, active, prefer]);
   const cfg = configs.find((c) => c.id === selectedVariant?.configId) || null;
   const modelLabel = selectedVariant?.label || null;
+  /** 本次请求实际发往的模型 ID。远程连接在这里以模型 ID 示人而不是连接名（52/62）：连接名由用户自取，
+   *  设置里改过模型 ID 后，只有模型 ID 能说明文档到底发给哪个模型。 */
+  const servedModel = selectedVariant?.model || cfg?.model || "";
 
   /** 思考强度按模型适配：本地已安装模型提供 低/高，远程提供 低/高/最高；当前档不被支持时回落到「高」 */
   const strengthLevels = selectedVariant && !selectedVariant.local ? STRENGTH_LEVELS : STRENGTH_LEVELS.slice(0, 2);
@@ -364,7 +367,7 @@ export default function AiChat({ home }: { home?: boolean }) {
       {file && !guide ? (<>
         <p className="ai-chat-doc">当前文档 · {file.name}</p>
         <p className={"ai-chat-status " + (!cfg ? "warn" : isLocal ? (connected ? "ok" : "warn") : remoteConfirmed ? "ok" : "warn")}>
-          <i aria-hidden="true" /> {cfg ? <>{isLocal ? "本地模型" : "远程模型"} · {modelLabel?.replace(/^本地 · |^远程 · /, "")} · {isLocal ? (connected ? "文档不上传" : "未就绪") : remoteConfirmed ? "发送范围已确认" : "待确认发送范围"}</> : emptyModelLabel}
+          <i aria-hidden="true" /> {cfg ? <>{isLocal ? "本地模型" : "远程模型"} · {servedModel} · {isLocal ? (connected ? "文档不上传" : "未就绪") : remoteConfirmed ? "发送范围已确认" : "待确认发送范围"}</> : emptyModelLabel}
         </p>
         <div className="ai-chat-quick">
           <button type="button" disabled={busy || scopeLoading || !cfg} onClick={() => void send("summary")}>总结全文</button>
@@ -472,7 +475,7 @@ export default function AiChat({ home }: { home?: boolean }) {
               <div className="ai-consent-divider" />
               <div className="ai-consent-row">
                 <span className="ai-consent-label">目标服务</span>
-                <span className="ai-consent-value">{safeHost(cfg?.baseurl)} · {modelLabel?.replace(/^远程 · /, "") || cfg?.model}</span>
+                <span className="ai-consent-value">{safeHost(cfg?.baseurl)} · {servedModel}</span>
               </div>
               <div className="ai-consent-row">
                 <span className="ai-consent-label">本次操作</span>

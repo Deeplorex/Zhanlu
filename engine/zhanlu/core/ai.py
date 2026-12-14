@@ -44,9 +44,11 @@ def list_configs() -> list[dict]:
     out = []
     for c in cfgs:
         c2 = {k: v for k, v in c.items() if k != "key"}
-        c2["has_key"] = bool(deobfuscate(c.get("key", "")).strip())
+        plain = deobfuscate(c.get("key", "")).strip()
+        c2["has_key"] = bool(plain)
         if c.get("key"):
-            c2["key_masked"] = c["key"][:4] + "••••" + c["key"][-4:] if len(c["key"]) > 8 else "••••"
+            # 掩码对明文脱敏；密文的首尾对每把密钥几乎都一样，认不出是哪一把
+            c2["key_masked"] = secure.mask_secret(plain)
         out.append(c2)
     return out
 
@@ -107,6 +109,9 @@ def save_configs(payload: dict) -> dict:
     cleaned = []
     for c in payload.get("configs", []):
         c = dict(c)
+        # 列表接口附带的只读字段不落盘：掩码含密钥明文的首尾，不能跟着写进配置文件
+        c.pop("has_key", None)
+        c.pop("key_masked", None)
         cid = c.get("id") or uuidlib.uuid4().hex[:8]
         c["id"] = cid
         if c.get("key") and "••" in c["key"]:

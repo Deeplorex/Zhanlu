@@ -569,6 +569,62 @@ class TestAiStore(unittest.TestCase):
         full = ai.active_config_full()
         self.assertEqual(full["key_plain"], "sk-abc")
 
+    def test_update_config_in_place_keeps_key_unless_replaced(self):
+        """设置页「编辑」按原 id 回写整份列表：不下发 key 的连接保留原密钥，下发新 key 才替换，默认模型引用不变。"""
+        from zhanlu import config
+        ai.save_configs({"configs": [
+            {"id": "c1", "name": "工作用模型", "protocol": "openai", "baseurl": "https://a.example/v1",
+             "model": "m1", "key": "sk-old"},
+            {"id": "c2", "name": "备用", "protocol": "anthropic", "baseurl": "https://b.example",
+             "model": "m2", "key": "sk-other"},
+        ], "active": "c1"})
+        # 前端拿到的是列表接口的形态：没有 key，只有只读的 has_key / key_masked
+        c1, c2 = ai.list_configs()
+        self.assertNotIn("key", c1)
+
+        # 只改模型 ID、密钥留空：两条连接的密钥都保留，c1 仍是默认模型
+        ai.save_configs({"configs": [{**c1, "model": "m1-new"}, c2], "active": "c1"})
+        self.assertEqual(ai.config_by_id_full("c1")["model"], "m1-new")
+        self.assertEqual(ai.config_by_id_full("c1")["key_plain"], "sk-old")
+        self.assertEqual(ai.config_by_id_full("c2")["key_plain"], "sk-other")
+        self.assertEqual(ai.active_config()["id"], "c1")
+
+        # 填了新密钥：只替换这一条，另一条不受影响，明文不落盘
+        c1 = ai.list_configs()[0]
+        ai.save_configs({"configs": [{**c1, "key": "sk-rotated"}, c2], "active": "c1"})
+        self.assertEqual(ai.config_by_id_full("c1")["key_plain"], "sk-rotated")
+        self.assertEqual(ai.config_by_id_full("c2")["key_plain"], "sk-other")
+        self.assertNotIn("sk-rotated", config.CONFIG_FILE.read_text(encoding="utf-8"))
+
+    def test_key_mask_is_made_from_plaintext(self):
+        """掩码对明文脱敏：首尾各 4 位取自密钥本身；不足 16 位全部隐藏。"""
+        secret = "sk-live-0123456789-AbCd"
+        self.assertEqual(secure.mask_secret(secret), "sk-l••••AbCd")
+        self.assertEqual(secure.mask_secret("short-key-12"), "••••")
+        self.assertEqual(secure.mask_secret(""), "••••")
+        ai.save_configs({"configs": [{"id": "c1", "name": "n", "protocol": "openai",
+                                      "baseurl": "https://a.example/v1", "model": "m", "key": secret}],
+                         "active": "c1"})
+        self.assertEqual(ai.list_configs()[0]["key_masked"], "sk-l••••AbCd")
+
+    def test_list_only_fields_are_not_persisted(self):
+        """前端按列表接口的形态回写配置；掩码含密钥明文的首尾，不能跟着写进配置文件。"""
+        from zhanlu import config
+        secret = "sk-live-0123456789-AbCd"
+        ai.save_configs({"configs": [{"id": "c1", "name": "n", "protocol": "openai",
+                                      "baseurl": "https://a.example/v1", "model": "m", "key": secret}],
+                         "active": "c1"})
+        listed = ai.list_configs()[0]
+        self.assertEqual(listed["key_masked"], "sk-l••••AbCd")
+        ai.save_configs({"configs": [listed], "active": "c1"})
+        stored = config.load_settings()["ai"]["configs"][0]
+        self.assertNotIn("key_masked", stored)
+        self.assertNotIn("has_key", stored)
+        self.assertEqual(ai.config_by_id_full("c1")["key_plain"], secret)
+        text = config.CONFIG_FILE.read_text(encoding="utf-8")
+        self.assertNotIn("sk-l", text)  # 掩码里的明文首 4 位
+        self.assertNotIn(secret, text)
+
     def test_unreadable_saved_key_is_not_reported_as_configured(self):
         saved = {"ai": {"configs": [{"id": "broken", "key": "unreadable-ciphertext"}]}}
         with patch.object(ai, "_settings", return_value=saved), patch.object(ai, "deobfuscate", return_value=""):
