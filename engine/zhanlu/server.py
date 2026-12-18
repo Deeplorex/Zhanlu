@@ -37,16 +37,8 @@ hub = jobs.hub
 
 INSTANCE_ID = uuid.uuid4().hex[:12]
 
-_thumb_sem = threading.Semaphore(2)  # 并发缩略图渲染限制
-_thumb_file_locks: dict[str, threading.Lock] = {}
-_thumb_locks_guard = threading.Lock()
-
-
-def _thumb_lock(key: str) -> threading.Lock:
-    with _thumb_locks_guard:
-        if key not in _thumb_file_locks:
-            _thumb_file_locks[key] = threading.Lock()
-        return _thumb_file_locks[key]
+# PDFium 的状态跨文档共享。切换标签时，新文档量页和旧文档生成缩略图也必须串行。
+_pdfium_preview_lock = threading.Lock()
 
 
 class ApiError(Exception):
@@ -151,7 +143,7 @@ def api_file_info(fid: str, q) -> dict:
         result["outline"] = pdfops.outline(p)
         # 缩略图占位尺寸：与 /thumb 同源（PDFium，含页面旋转）；只供前端占位，取不到不影响打开
         try:
-            with _thumb_lock(fid):
+            with _pdfium_preview_lock:
                 result["page_sizes"] = pdfops.page_sizes(p)
         except Exception:  # noqa: BLE001
             pass
@@ -187,7 +179,7 @@ def api_file_thumb(fid: str, q) -> bytes:
     cache = config.THUMB_DIR / key
     if cache.is_file():
         return cache.read_bytes()
-    with _thumb_sem, _thumb_lock(fid):  # PDFium 非线程安全：同一文档必须串行渲染
+    with _pdfium_preview_lock:
         if cache.is_file():
             return cache.read_bytes()
         data = pdfops.thumb(p, page, dpi)
@@ -369,9 +361,9 @@ def api_file_import_probe(fid: str) -> dict:
         store.set_pages(fid, probe["pages"])
     sizes = None
     if probe["ok"]:
-        # 逐页显示尺寸：插入空白页时沿用参考页的显示宽高（PDFium 需与缩略图共用文档锁）
+        # 逐页显示尺寸：插入空白页时沿用参考页的显示宽高。
         try:
-            with _thumb_lock(fid):
+            with _pdfium_preview_lock:
                 sizes = pdfops.page_sizes(p)
         except Exception:  # noqa: BLE001 — 取不到尺寸时前端回退到默认纸张
             sizes = None
@@ -529,6 +521,7 @@ STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".mjs": "text/javascript; charset=utf-8",
+    ".wasm": "application/wasm",
     ".css": "text/css; charset=utf-8",
     ".json": "application/json",
     ".png": "image/png",

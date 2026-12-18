@@ -314,7 +314,8 @@ export default function Reader() {
       url: rawUrl(docId),
       cMapUrl: new URL("cmaps/", document.baseURI).href, // 中文 CID 字体必需
       cMapPacked: true,
-    } as never);
+      wasmUrl: new URL("wasm/", document.baseURI).href, // JPEG 2000、JBIG2 和 CCITT 扫描图
+    });
     loadingRef.current = task;
     if (kept) setPasswordProtected(true); // 缩略图仍由阅读器绘制（引擎接口没有密码）
     else task.onPassword = (update: (pw: string) => void, reason: number) => {

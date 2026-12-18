@@ -1369,6 +1369,51 @@ class TestServerApi(unittest.TestCase):
         self.assertEqual(len(PdfReader(str(dir_a / "合集.pdf")).pages), 4)
         self.assertFalse((dir_b / "合集.pdf").exists())
 
+    def test_thumbnail_and_page_sizes_for_different_files_are_serialized(self):
+        from zhanlu import server as srv
+
+        fixture_dir = TMP / "preview-concurrency"
+        fixture_dir.mkdir(parents=True, exist_ok=True)
+        first, second = self._register_local([
+            make_pdf(fixture_dir / "thumbnail.pdf", 1),
+            make_pdf(fixture_dir / "page-sizes.pdf", 2),
+        ])
+        thumbnail_started = threading.Event()
+        release_thumbnail = threading.Event()
+        metadata_ready = threading.Event()
+        page_sizes_started = threading.Event()
+
+        def render_thumbnail(path, page, dpi):
+            thumbnail_started.set()
+            if not release_thumbnail.wait(timeout=5):
+                raise TimeoutError("缩略图测试未释放")
+            return b"thumbnail"
+
+        def read_outline(path):
+            metadata_ready.set()
+            return []
+
+        def read_page_sizes(path):
+            page_sizes_started.set()
+            return [[595, 842], [595, 842]]
+
+        with (patch.object(pdfops, "thumb", side_effect=render_thumbnail),
+              patch.object(pdfops, "outline", side_effect=read_outline),
+              patch.object(pdfops, "page_sizes", side_effect=read_page_sizes),
+              ThreadPoolExecutor(max_workers=2) as workers):
+            thumbnail = workers.submit(srv.api_file_thumb, first["id"], {"dpi": "26"})
+            try:
+                self.assertTrue(thumbnail_started.wait(timeout=3))
+                metadata = workers.submit(srv.api_file_info, second["id"], {})
+                self.assertTrue(metadata_ready.wait(timeout=3))
+                self.assertFalse(page_sizes_started.wait(timeout=0.25),
+                                 "缩略图与另一份文档的页面尺寸读取同时进入了 PDFium")
+            finally:
+                release_thumbnail.set()
+
+            self.assertEqual(thumbnail.result(timeout=3), b"thumbnail")
+            self.assertEqual(metadata.result(timeout=3)["page_sizes"], [[595, 842], [595, 842]])
+
     def test_previews_expose_source_pages_for_thumbnails(self):
         """拆分预览给出每份的实际首末页；合并预览按引擎的页范围解析给出各输入实际纳入的第一页。"""
         dir = TMP / "缩略图源页"
