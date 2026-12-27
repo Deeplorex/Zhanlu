@@ -78,9 +78,33 @@ def _pkg_models_ok() -> bool:
     return _pkg_models_dir() is not None
 
 
+def preferred_tier() -> str | None:
+    """读取用户在设置中显式选择的 OCR 档位偏好（仅接受已定义的档位名）。"""
+    tier = (config.load_settings().get("ocr") or {}).get("tier")
+    return tier if tier in _TIER_FILES else None
+
+
+def set_active_tier(tier: str) -> dict:
+    """切换默认 OCR 识别档位并持久化到 config.json；未安装或非法档位抛出 OpError。"""
+    if tier not in _TIER_FILES:
+        raise pdfops.OpError(f"未知 OCR 模型档位: {tier}")
+    if not _tier_ready(tier):
+        raise pdfops.OpError(f"OCR {TIER_LABELS.get(tier, tier)} 尚未安装，请先安装该档模型。")
+    settings = config.load_settings()
+    ocr = dict(settings.get("ocr") or {})
+    ocr["tier"] = tier
+    settings["ocr"] = ocr
+    config.save_settings(settings)
+    return plugin_status()
+
+
 def plugin_status() -> dict:
     tiers = {t: _tier_ready(t) for t in _TIER_FILES}
-    active = next((t for t in ("advanced", "standard") if tiers[t]), None)
+    pref = preferred_tier()
+    if pref and tiers.get(pref):
+        active = pref
+    else:
+        active = next((t for t in ("advanced", "standard") if tiers[t]), None)
     if active is None and _pkg_models_ok():
         active = "package"
     return {
@@ -123,6 +147,9 @@ def engine_for_run(tier: str | None = None):
         if not _tier_ready(tier):
             raise pdfops.OpError(f"OCR {TIER_LABELS.get(tier, tier)} 未安装。请到 设置 → 插件 安装。")
         return _get_engine(tier)
+    pref = preferred_tier()
+    if pref and _tier_ready(pref):
+        return _get_engine(pref)
     for t in ("advanced", "standard"):
         if _tier_ready(t):
             return _get_engine(t)

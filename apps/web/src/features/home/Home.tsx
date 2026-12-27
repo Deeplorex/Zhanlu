@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AppCtx } from "../../app/AppContext";
-import { fmtSize, fmtTime, get, uploadFiles } from "../../shared/api";
+import { fmtSize, fmtTime, get, openPath, uploadFiles } from "../../shared/api";
+import Icon, { type IconName } from "../../shared/Icon";
 import { openRegistered, pickPdfsNative } from "../../shared/nativeOpen";
 import { swordPct } from "../../shared/SwordProgress";
 import { useNativeDrop } from "../../shared/nativeDrag";
@@ -10,10 +11,10 @@ type PickerKind = "convert" | "merge" | "split";
 
 /** 首页（Figma 67，2026-10-26）：打开 PDF + 直接开始三行（合并/转换/拆分）+ 最近文件 + 最近任务。
  *  AI 快捷卡并入右下湛卢气泡，不在首页重复摆放。 */
-const ENTRIES: { kind: PickerKind; label: string }[] = [
-  { kind: "merge", label: "合并 PDF" },
-  { kind: "convert", label: "转换文件" },
-  { kind: "split", label: "拆分 PDF" },
+const ENTRIES: { kind: PickerKind; label: string; icon: IconName }[] = [
+  { kind: "merge", label: "合并 PDF", icon: "merge" },
+  { kind: "convert", label: "转换文件", icon: "convert" },
+  { kind: "split", label: "拆分 PDF", icon: "split" },
 ];
 
 const ENTRY_TITLES: Record<PickerKind, string> = {
@@ -192,9 +193,11 @@ export default function Home() {
           <div className="home-entries">
             {ENTRIES.map((entry) => (
               <button type="button" key={entry.kind} className="home-entry" onClick={() => openPicker(entry.kind)}>
+                <span className="home-entry-icon" aria-hidden="true"><Icon name={entry.icon} size={18} /></span>
                 <span className="home-entry-copy">
                   <strong>{entry.label}</strong>
                 </span>
+                <span className="home-entry-arrow" aria-hidden="true">›</span>
               </button>
             ))}
           </div>
@@ -219,9 +222,24 @@ export default function Home() {
             const label = TASK_KIND_LABELS[task.kind] || task.kind;
             const running = task.status === "running" || task.status === "cancelling";
             const bad = task.status === "error" || task.status === "interrupted";
-            return (
+            const firstOut = task.outputs?.[0];
+            const resultFile = task.result?.file || task.result?.files?.find((f) => f.kind === "pdf");
+            const canOpen = task.status === "done" && !!(resultFile || firstOut?.id);
+            const openTaskOut = () => {
+              const target = resultFile || firstOut;
+              if (target?.id && target.kind === "pdf") openFile(target as FileEntry);
+              else if (firstOut?.id) openPath({ id: firstOut.id }).catch((e) => toast(`无法打开位置：${(e as Error).message}`, true));
+            };
+            return canOpen ? (
+              <button type="button" key={task.id} className="home-task-row clickable" onClick={openTaskOut}
+                      title={resultFile?.kind === "pdf" ? "打开结果阅读" : "打开所在位置"}>
+                <strong>{label} · {firstOut?.name || task.name}</strong>
+                <span className="ok">已完成</span>
+                <span className="home-task-open">{resultFile?.kind === "pdf" ? "打开 ↗" : "位置 ↗"}</span>
+              </button>
+            ) : (
               <div key={task.id} className="home-task-row">
-                <strong>{label} · {task.outputs?.[0]?.name || task.name}</strong>
+                <strong>{label} · {firstOut?.name || task.name}</strong>
                 <span className={task.status === "done" ? "ok" : bad ? "bad" : running ? "run" : ""}>
                   {task.status === "done" ? "已完成" : bad ? "失败" : running ? `${task.status === "cancelling" ? "取消中" : "进行中"} · ${swordPct(task)}` : "已取消"}
                 </span>

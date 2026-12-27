@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppCtx } from "../../app/AppContext";
-import { cancelTask, get, jobsRun, post, uploadFiles, waitTask } from "../../shared/api";
+import { cancelTask, get, isLocalUrl, jobsRun, post, uploadFiles, waitTask } from "../../shared/api";
 import Markdown from "../../shared/Markdown";
 import { pickPdfsNative } from "../../shared/nativeOpen";
 import SwordProgress, { swordRunningText } from "../../shared/SwordProgress";
@@ -86,10 +86,7 @@ export default function AiChat({ home }: { home?: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLElement>(null);
 
-  const isLocalCfg = (c: AiConfig) => {
-    try { return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(c.baseurl).hostname.toLowerCase()); }
-    catch { return false; }
-  };
+  const isLocalCfg = (c: AiConfig) => isLocalUrl(c.baseurl);
 
   useEffect(() => {
     if (!open || !file) return;

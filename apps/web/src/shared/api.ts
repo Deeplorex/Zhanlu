@@ -154,3 +154,14 @@ export function fmtTime(ts?: number): string {
   if (d.toDateString() === now.toDateString()) return `今日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/** 统一判断模型服务地址是否为本机回环（兼容 IPv4 与 IPv6 `[::1]`）。 */
+export function isLocalUrl(baseurl?: string): boolean {
+  if (!baseurl) return false;
+  try {
+    const host = new URL(baseurl).hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}

@@ -1,4 +1,5 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { AppCtx } from "../app/AppContext";
 import SwordProgress, { swordPct } from "./SwordProgress";
 import { cancelTask, jobsPreview, jobsRun, openPath, pickFolder, waitTask } from "./api";
 import type { FileEntry, JobPreview, Task } from "./types";
@@ -101,6 +102,7 @@ export function useJob(kind: string) {
 
 /** 保存位置选择 + 当前目录显示 */
 export function FolderPicker({ dir, onPick }: { dir: string | null; onPick: (d: string | null) => void }) {
+  const { toast } = React.useContext(AppCtx);
   const [busy, setBusy] = useState(false);
   const choose = async () => {
     setBusy(true);
@@ -108,7 +110,7 @@ export function FolderPicker({ dir, onPick }: { dir: string | null; onPick: (d: 
       const r = await pickFolder();
       if (!r.cancelled && r.path) onPick(r.path);
     } catch (e) {
-      alert(`无法打开目录选择：${(e as Error).message}`);
+      toast(`无法打开目录选择：${(e as Error).message}`, true);
     } finally {
       setBusy(false);
     }

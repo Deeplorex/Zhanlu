@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { AppCtx } from "../../app/AppContext";
-import { cancelTask, get, jobsRun, post, waitTask } from "../../shared/api";
+import { cancelTask, get, isLocalUrl, jobsRun, post, waitTask } from "../../shared/api";
 import SwordProgress from "../../shared/SwordProgress";
 import type { AiConfig, LocalAiStatus, Task } from "../../shared/types";
 
@@ -34,6 +34,9 @@ export default function Settings() {
   const [zipUrl, setZipUrl] = useState("");
   const [ocrPack, setOcrPack] = useState<{ dir: string; tiers: Record<string, boolean>; active: string | null; source: string } | null>(null);
   const [ocrInstallTask, setOcrInstallTask] = useState<Task | null>(null);
+  const [ocrSwitching, setOcrSwitching] = useState<string | null>(null);
+  const [localRefreshing, setLocalRefreshing] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"uninstall-ocr" | "uninstall-plugin" | null>(null);
   const [panel, setPanel] = useState<Panel>("model");
   const [protocols, setProtocols] = useState<{ id: string; name: string; hint?: string }[]>([]);
 
@@ -56,10 +59,14 @@ export default function Settings() {
   };
   useEffect(() => { load(); }, []);
 
-  const isLocalCfg = (c: AiConfig) => {
-    try { return ["127.0.0.1", "localhost", "::1"].includes(new URL(c.baseurl).hostname.toLowerCase()); }
-    catch { return false; }
-  };
+  useEffect(() => {
+    if (!confirmAction) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setConfirmAction(null); };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [confirmAction]);
+
+  const isLocalCfg = (c: AiConfig) => isLocalUrl(c.baseurl);
 
   const saveConfigs = async (list: AiConfig[], act?: string | null, pref?: "cloud" | "local") => {
     try {
@@ -144,13 +151,26 @@ export default function Settings() {
     } finally { setTesting(null); }
   };
 
+  const refreshLocalStatus = async () => {
+    setLocalRefreshing(true);
+    try {
+      const r = await get<LocalAiStatus>("/api/ai/local");
+      setLocalAi(r);
+      await load();
+      toast(r.running ? `本地服务运行中 · 已安装 ${r.models?.length || 0} 个模型` : "本地服务未运行");
+    } catch (e) { toast(`刷新失败：${(e as Error).message}`, true); }
+    finally { setLocalRefreshing(false); }
+  };
+
   const ensureLocal = async () => {
+    setLocalRefreshing(true);
     try {
       const r = await post<LocalAiStatus & { error?: string }>("/api/ai/local", { ensure: true });
       setLocalAi(r);
       await load();
       toast(r.running ? `本地服务就绪，模型 ${r.default_model}` : `本地服务未就绪：${r.error || "未知"}`, !r.running);
     } catch (e) { toast((e as Error).message, true); }
+    finally { setLocalRefreshing(false); }
   };
 
   const pullModel = async (model: string) => {
@@ -203,11 +223,25 @@ export default function Settings() {
     }
   };
 
+  const switchOcrTier = async (tier: "standard" | "advanced") => {
+    setOcrSwitching(tier);
+    try {
+      const r = await post("/api/ocr-pack", { active: tier });
+      setOcrPack(r);
+      await refreshEngines();
+      toast(`已切换到${tier === "standard" ? "标准" : "高级"}档识别模型`);
+    } catch (e) {
+      toast(`切换失败：${(e as Error).message}`, true);
+    } finally {
+      setOcrSwitching(null);
+    }
+  };
+
   const uninstallOcrPack = async () => {
-    if (!confirm("删除已下载的 OCR 模型？（不影响湛卢其他功能）")) return;
     try {
       await post("/api/ocr-pack", { uninstall: true, confirmed: true });
       await load();
+      await refreshEngines();
       toast("OCR 模型已卸载");
     } catch (e) { toast((e as Error).message, true); }
   };
@@ -300,15 +334,29 @@ export default function Settings() {
             <div className="ocr-tiers" role="radiogroup" aria-label="识别档位">
               {(["standard", "advanced"] as const).map((tier) => {
                 const installed = !!ocrPack?.tiers?.[tier];
+                const isActive = ocrPack?.active === tier;
+                const label = tier === "standard" ? "标准档" : "高级档";
                 return (
-                  <div key={tier} className={"ocr-tier-card" + (ocrPack?.active === tier ? " on" : "")}>
+                  <div key={tier} className={"ocr-tier-card" + (isActive ? " on" : "")}>
                     <strong>{tier === "standard" ? "标准" : "高级"} · 约 {tier === "standard" ? 30 : 165} MB</strong>
                     <small>{tier === "standard" ? "常规印刷扫描件；速度较快" : "低质量扫描件；更准确但更慢"}</small>
-                    <span className={"ocr-tier-state" + (installed ? " ok" : "")}>{installed ? "已安装" : "未安装"}</span>
-                    {installed && ocrPack?.active !== tier && (
-                      <button type="button" className="btn sm" style={{ marginTop: 8 }}
-                              onClick={() => void saveConfigs(configs, active, prefer)}>启用该档</button>
-                    )}
+                    <div className="ocr-tier-foot">
+                      <span className={"ocr-tier-state" + (installed ? " ok" : "")}>
+                        {isActive ? "当前使用" : installed ? "已安装" : "未安装"}
+                      </span>
+                      {installed && !isActive && (
+                        <button type="button" className="btn sm" disabled={ocrSwitching === tier}
+                                onClick={() => void switchOcrTier(tier)}>
+                          {ocrSwitching === tier ? "切换中…" : "启用该档"}
+                        </button>
+                      )}
+                      {!installed && (
+                        <button type="button" className="btn sm" disabled={ocrInstallTask?.status === "running"}
+                                onClick={() => void installOcrPack(tier)}>
+                          安装{label}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -328,16 +376,12 @@ export default function Settings() {
                   <small>安装前会显示下载大小与来源（{ocrPack?.source || "modelscope.cn"}）；只有确认后才开始下载。删除模型目录即卸载。</small>
                 </div>
                 {ocrInstallTask?.status === "error" && <p className="wf-error">安装失败：{ocrInstallTask.error}</p>}
-                <div className="settings-row" style={{ marginTop: 12 }}>
-                  <span />
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {ocrInstalled && <button type="button" className="btn ghost" onClick={uninstallOcrPack}>卸载模型</button>}
-                    <button type="button" className="btn" disabled={!!ocrPack?.tiers?.advanced}
-                            onClick={() => installOcrPack("advanced")}>
-                      {ocrPack?.tiers?.advanced ? "高级档已安装" : "安装高级档"}
-                    </button>
+                {ocrInstalled && (
+                  <div className="settings-row" style={{ marginTop: 12 }}>
+                    <span />
+                    <button type="button" className="btn ghost" onClick={() => setConfirmAction("uninstall-ocr")}>卸载模型</button>
                   </div>
-                </div>
+                )}
               </>
             )}
           </section>}
@@ -397,11 +441,14 @@ export default function Settings() {
             <div className="settings-row" style={{ marginTop: 12 }}>
               <span />
               <div style={{ display: "flex", gap: 8 }}>
-                {localAi?.installed && <button type="button" className="btn" onClick={ensureLocal} disabled={localAi.running}>
-                  {localAi.running ? "刷新状态" : "启动本地服务"}</button>}
+                {localAi?.installed && (
+                  <button type="button" className="btn" disabled={localRefreshing}
+                          onClick={() => void (localAi.running ? refreshLocalStatus() : ensureLocal())}>
+                    {localRefreshing ? "检查中…" : localAi.running ? "刷新状态" : "启动本地服务"}
+                  </button>
+                )}
                 {localAi?.plugin?.installed && (
-                  <button type="button" className="btn ghost"
-                          onClick={() => { if (confirm("删除湛卢数据目录中的本地 AI 插件？（不影响你系统里自行安装的 Ollama）")) uninstallPlugin(); }}>
+                  <button type="button" className="btn ghost" onClick={() => setConfirmAction("uninstall-plugin")}>
                     卸载插件
                   </button>
                 )}
@@ -526,7 +573,31 @@ export default function Settings() {
           </section>}
         </div>
       </div>
-      <p className="settings-foot">文件留在本机。远程模型仅在保存之后、并且每份文档首次发送前确认。湛卢 {appInfo?.version || "0.1.0"}</p>
+      <p className="settings-foot">文件留在本机。远程模型仅在保存之后、并且每份文档首次发送前确认。湛卢 {appInfo?.version || "0.3.0"}</p>
+
+      {confirmAction && (
+        <div className="dlg-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmAction(null); }}>
+          <div className="dlg" role="dialog" aria-modal="true"
+               aria-label={confirmAction === "uninstall-ocr" ? "卸载 OCR 模型" : "卸载本地 AI 插件"}>
+            <h2 className="dlg-title">{confirmAction === "uninstall-ocr" ? "卸载 OCR 模型" : "卸载本地 AI 插件"}</h2>
+            <p className="dlg-context" style={{ whiteSpace: "normal", marginTop: 10 }}>
+              {confirmAction === "uninstall-ocr"
+                ? "删除已下载的 OCR 模型文件？不影响湛卢其他功能，后续可随时重新安装。"
+                : "删除湛卢数据目录中的本地 AI 插件？不影响你系统里自行安装的 Ollama。"}
+            </p>
+            <div className="dlg-divider" style={{ marginTop: 20 }} />
+            <div className="dlg-actions">
+              <button type="button" className="dlg-btn" autoFocus onClick={() => setConfirmAction(null)}>取消</button>
+              <button type="button" className="dlg-btn primary" onClick={() => {
+                const act = confirmAction;
+                setConfirmAction(null);
+                if (act === "uninstall-ocr") void uninstallOcrPack();
+                else void uninstallPlugin();
+              }}>确认卸载</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

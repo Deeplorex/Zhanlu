@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppCtx } from "./AppContext";
 import { cancelTask, clearFinishedTasks, clearTask, get, openPath, retryTask, uploadFiles } from "../shared/api";
+import { isDesktopChrome, windowControl } from "../shared/desktopStartup";
 import { openRegistered, pickPdfsNative } from "../shared/nativeOpen";
 import Icon, { type IconName } from "../shared/Icon";
 import SwordProgress, { swordPct } from "../shared/SwordProgress";
@@ -55,49 +56,71 @@ export default function Spine({ route }: { route: string }) {
   const findListRef = useRef<HTMLDivElement>(null);
   const findKeyboardMove = useRef(false);
   const homeTabRef = useRef<HTMLButtonElement>(null);
+  const tasksBtnRef = useRef<HTMLButtonElement>(null);
+  const tasksPopoverRef = useRef<HTMLDivElement>(null);
+  const desktopChrome = useState(() => isDesktopChrome())[0];
+  const [maximized, setMaximized] = useState(true);
 
-  // ── 工作标签自适应与溢出（Figma 99–103 · 用户 2026-10-27 重申）──────────────
+  // 桌面无边框窗口：初始化与监听系统最大化/还原状态变化（按钮、双击、拖到屏幕边缘、Win+Up/Down）
+  useEffect(() => {
+    if (!desktopChrome) return;
+    let alive = true;
+    void windowControl("is_maximized").then((v) => { if (alive && typeof v === "boolean") setMaximized(v); });
+    const onState = (e: Event) => {
+      const detail = (e as CustomEvent<{ maximized?: boolean }>).detail;
+      if (typeof detail?.maximized === "boolean") setMaximized(detail.maximized);
+    };
+    window.addEventListener("zhanlu:window-state", onState);
+    return () => { alive = false; window.removeEventListener("zhanlu:window-state", onState); };
+  }, [desktopChrome]);
+
+  // ── 工作标签自适应与溢出（Figma 99–103 · 179–182）──────────────────
+  const stripAreaRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
+  const openBtnRef = useRef<HTMLButtonElement>(null);
   const moreWrapRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
-  const [stripW, setStripW] = useState(0);
+  const [stripAreaW, setStripAreaW] = useState(0);
   const [windowStart, setWindowStart] = useState(0);
   const [showAllTabs, setShowAllTabs] = useState(false);
   const [allIdx, setAllIdx] = useState(0);
-  // 840 断点（125/127）：打开入口换有边界按钮，多标签时收成 36×36「＋」
+  // 840 断点：打开入口换有边界按钮，多标签时收成 32×34「＋」；960 以下紧凑「查找」文案
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 840px)").matches);
+  const [compactFind, setCompactFind] = useState(() => matchMedia("(max-width: 960px)").matches);
   const openInputRef = useRef<HTMLInputElement>(null);
 
-  /** 测量动态区实际可用宽度：首页与「打开 PDF」之间，不用窗口总宽估算 */
+  /** 测量中间动态区域（首页与全局操作之间），扣除「打开」按钮与最小拖拽留白 */
   useEffect(() => {
-    const el = stripRef.current;
+    const el = stripAreaRef.current;
     if (!el) return;
-    const ro = new ResizeObserver((entries) => setStripW(entries[0].contentRect.width));
+    const ro = new ResizeObserver((entries) => setStripAreaW(entries[0].contentRect.width));
     ro.observe(el);
-    setStripW(el.clientWidth);
+    setStripAreaW(el.clientWidth);
     return () => ro.disconnect();
   }, []);
 
   /** 兜底：ResizeObserver 回调可能延迟（节流/后台标签），渲染后校验宽度并监听 resize */
   useLayoutEffect(() => {
-    const el = stripRef.current;
-    if (el && Math.abs(el.clientWidth - stripW) > 1) setStripW(el.clientWidth);
+    const el = stripAreaRef.current;
+    if (el && Math.abs(el.clientWidth - stripAreaW) > 1) setStripAreaW(el.clientWidth);
   });
   useEffect(() => {
     const onResize = () => {
-      const el = stripRef.current;
-      if (el) setStripW(el.clientWidth);
+      const el = stripAreaRef.current;
+      if (el) setStripAreaW(el.clientWidth);
     };
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
   }, []);
   // 断点双保险：matchMedia change 之外再随 resize 复核（视口程序化调整可能不派发 change）
   useEffect(() => {
-    const mq = matchMedia("(max-width: 840px)");
-    const on = () => setNarrow(mq.matches);
-    mq.addEventListener("change", on);
+    const mq840 = matchMedia("(max-width: 840px)");
+    const mq960 = matchMedia("(max-width: 960px)");
+    const on = () => { setNarrow(mq840.matches); setCompactFind(mq960.matches); };
+    mq840.addEventListener("change", on);
+    mq960.addEventListener("change", on);
     addEventListener("resize", on);
-    return () => { mq.removeEventListener("change", on); removeEventListener("resize", on); };
+    return () => { mq840.removeEventListener("change", on); mq960.removeEventListener("change", on); removeEventListener("resize", on); };
   }, []);
 
   const onPdfTab = route === "reader" && (current?.kind === "pdf" || current?.kind === "ofd");
@@ -114,6 +137,12 @@ export default function Spine({ route }: { route: string }) {
   ];
   const tabCount = workTabs.length;
   const activeIdx = workTabs.findIndex((t) => t.active);
+
+  /** 预留「＋ 打开」按钮与最小拖拽空间，算出真正给工作标签条的可用宽度 */
+  const openCompact = narrow && tabCount >= 2;
+  const openReserve = openCompact ? 32 : narrow ? 72 : 76;
+  const dragMin = desktopChrome ? 24 : 0;
+  const stripW = Math.max(0, stripAreaW - openReserve - (tabCount > 0 ? TAB_GAP : 0) - dragMin);
 
   /** 全部放得下：在 208–104 间等宽缩放；放不下：按 104 定可见数，其余进「全部标签」 */
   const share = tabCount ? Math.floor((stripW - TAB_GAP * (tabCount - 1)) / tabCount) : TAB_MAX;
@@ -277,12 +306,25 @@ export default function Spine({ route }: { route: string }) {
     btns?.[ctxIdx]?.focus({ preventScroll: true });
   }, [ctxMenu, ctxIdx]);
 
+  /** 任务面板外点击收起 */
+  useEffect(() => {
+    if (!showTasks) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (tasksPopoverRef.current?.contains(target) || tasksBtnRef.current?.contains(target)) return;
+      setShowTasks(false);
+    };
+    addEventListener("mousedown", onDown);
+    return () => removeEventListener("mousedown", onDown);
+  }, [showTasks]);
+
   const openFind = () => {
     if (!showFind && document.activeElement instanceof HTMLElement) {
       findReturnFocus.current = document.activeElement;
     }
     setShowTasks(false);
     setShowAllTabs(false);
+    setCtxMenu(null);
     setFindQ("");
     setFindIdx(0);
     setShowFind(true);
@@ -324,15 +366,22 @@ export default function Spine({ route }: { route: string }) {
         }
         setShowTasks(false);
         setShowAllTabs(false);
+        setCtxMenu(null);
         setFindQ("");
         setFindIdx(0);
         setShowFind(true);
       }
-      if (e.key === "Escape") { setShowTasks(false); setShowFind(false); setShowAllTabs(false); setCtxMenu(null); }
+      if (e.key === "Escape") {
+        if (closeConfirm) { setCloseConfirm(null); return; }
+        if (ctxMenu) { closeCtxMenu(); return; }
+        if (showAllTabs) { closeAllTabsMenu(); return; }
+        if (showFind) { setShowFind(false); return; }
+        if (showTasks) { setShowTasks(false); tasksBtnRef.current?.focus(); }
+      }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [closeConfirm, ctxMenu, showAllTabs, showFind, showTasks]);
 
   const openPdfFromBar = async (list: FileList | null) => {
     const pdfs = Array.from(list || []).filter((f) => /\.(pdf|ofd)$/i.test(f.name));
@@ -428,120 +477,197 @@ export default function Spine({ route }: { route: string }) {
     setDocStatus(null);
   };
 
+  const isInteractiveChrome = (target: EventTarget | null) =>
+    target instanceof Element && Boolean(target.closest("button, a, input, select, textarea, [role='tab'], [role='option'], [role='menuitem'], .all-tabs, .task-popover, .tab-ctx-menu"));
+
+  const onBarMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!desktopChrome || e.button !== 0 || e.detail !== 1) return;
+    if (isInteractiveChrome(e.target)) return;
+    void windowControl("start_drag");
+  };
+
+  const onBarDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!desktopChrome || isInteractiveChrome(e.target)) return;
+    void windowControl("toggle_maximize").then((v) => {
+      if (typeof v === "boolean") setMaximized(v);
+    });
+  };
+
   return (
-    <header className="spine">
-      <div className="spine-top">
+    <header className={`spine${desktopChrome ? " spine-desktop" : ""}`}>
+      <div className="spine-top" onMouseDown={onBarMouseDown} onDoubleClick={onBarDoubleClick}>
         <button type="button" className="brand" onClick={() => (location.hash = "#/home")} aria-label="回到首页工作台">
-          <img className="brand-mark" src="./brand/mark.svg" alt="" width={26} height={26} /><span>湛卢 PDF</span>
+          <img className="brand-mark" src="./brand/mark.svg" alt="" width={22} height={22} /><span>湛卢</span>
         </button>
-        <div className={route === "home" ? "workspace-tab on" : "workspace-tab"}>
+        <div className={route === "home" ? "workspace-tab home-tab on" : "workspace-tab home-tab"}>
           <button type="button" ref={homeTabRef} role="tab" aria-selected={route === "home"} onClick={() => (location.hash = "#/home")}>首页</button>
         </div>
-        <div className="workspace-tabs" role="tablist" aria-label="文件与任务标签" ref={stripRef}
-             onContextMenu={(e) => {
-               if ((e.target as HTMLElement).closest(".workspace-tab, .tabs-more")) return;
-               e.preventDefault();
-               ctxReturnRef.current = homeTabRef.current;
-               setCtxMenu({ x: e.clientX, y: e.clientY, targetKey: null });
-               setCtxIdx(0);
-             }}>
-          {visibleTabs.map((t) => (
-            <div key={t.key} data-tab-key={t.key}
-                 style={{ width: `${tabW}px` }}
-                 className={t.active ? "workspace-tab wtab on" : "workspace-tab wtab"}
-                 onContextMenu={(e) => {
-                   e.preventDefault();
-                   ctxReturnRef.current = e.currentTarget.querySelector("button[role='tab']");
-                   setCtxMenu({ x: e.clientX, y: e.clientY, targetKey: t.key });
-                   setCtxIdx(0);
-                 }}>
-              <button type="button" role="tab" aria-selected={t.active} title={t.title}
-                      onClick={() => { if (t.kind === "pdf" && t.file) openFile(t.file); else if (t.taskId) switchTaskTab(t.taskId); }}
-                      onKeyDown={(e) => {
-                        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-                          e.preventDefault();
-                          const r = e.currentTarget.getBoundingClientRect();
-                          ctxReturnRef.current = e.currentTarget;
-                          setCtxMenu({ x: r.left, y: r.bottom + 2, targetKey: t.key });
-                          setCtxIdx(0);
-                        }
-                      }}>
-                {t.name}
-              </button>
-              <button type="button" className="workspace-tab-close" aria-label={`关闭 ${t.name}`}
-                      onClick={() => { if (t.kind === "pdf") closePdfTab(t.id); else if (t.taskId) closeTaskTab(t.taskId); }}>×</button>
-            </div>
-          ))}
-          {overflow && (
-            <div className="tabs-more" ref={moreWrapRef}>
-              <button type="button" ref={moreBtnRef} className="tabs-more-btn"
-                      aria-label={`全部标签，共 ${tabCount} 个`} aria-haspopup="listbox" aria-expanded={showAllTabs}
-                      onClick={() => {
-                        if (showAllTabs) { closeAllTabsMenu(); return; }
-                        setAllIdx(Math.max(0, activeIdx));
-                        setShowAllTabs(true);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                          e.preventDefault();
-                          setAllIdx(e.key === "ArrowDown" ? Math.min(tabCount - 1, Math.max(0, activeIdx))
-                                                          : Math.max(0, Math.min(tabCount - 1, activeIdx)));
+        <div className="workspace-strip-area" ref={stripAreaRef}>
+          <div className="workspace-tabs" role="tablist" aria-label="文件与任务标签" ref={stripRef}
+               onContextMenu={(e) => {
+                 if ((e.target as HTMLElement).closest(".workspace-tab, .tabs-more")) return;
+                 e.preventDefault();
+                 ctxReturnRef.current = homeTabRef.current;
+                 setCtxMenu({ x: e.clientX, y: e.clientY, targetKey: null });
+                 setCtxIdx(0);
+               }}>
+            {visibleTabs.map((t) => (
+              <div key={t.key} data-tab-key={t.key}
+                   style={{ width: `${tabW}px` }}
+                   className={t.active ? "workspace-tab wtab on" : "workspace-tab wtab"}
+                   onContextMenu={(e) => {
+                     e.preventDefault();
+                     setShowAllTabs(false); setShowTasks(false); setShowFind(false);
+                     ctxReturnRef.current = e.currentTarget.querySelector("button[role='tab']");
+                     setCtxMenu({ x: e.clientX, y: e.clientY, targetKey: t.key });
+                     setCtxIdx(0);
+                   }}>
+                <button type="button" role="tab" aria-selected={t.active} title={t.title}
+                        onClick={() => { if (t.kind === "pdf" && t.file) openFile(t.file); else if (t.taskId) switchTaskTab(t.taskId); }}
+                        onKeyDown={(e) => {
+                          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                            e.preventDefault();
+                            const r = e.currentTarget.getBoundingClientRect();
+                            ctxReturnRef.current = e.currentTarget;
+                            setCtxMenu({ x: r.left, y: r.bottom + 2, targetKey: t.key });
+                            setCtxIdx(0);
+                          }
+                        }}>
+                  {t.name}
+                </button>
+                <button type="button" className="workspace-tab-close" aria-label={`关闭 ${t.name}`}
+                        onClick={() => { if (t.kind === "pdf") closePdfTab(t.id); else if (t.taskId) closeTaskTab(t.taskId); }}>×</button>
+              </div>
+            ))}
+            {overflow && (
+              <div className="tabs-more" ref={moreWrapRef}>
+                <button type="button" ref={moreBtnRef} className="tabs-more-btn"
+                        aria-label={`全部标签，共 ${tabCount} 个`} aria-haspopup="listbox" aria-expanded={showAllTabs}
+                        onClick={() => {
+                          if (showAllTabs) { closeAllTabsMenu(); return; }
+                          setShowTasks(false); setShowFind(false); setCtxMenu(null);
+                          setAllIdx(Math.max(0, activeIdx));
                           setShowAllTabs(true);
-                        }
-                      }}>
-                <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true" focusable="false">
-                  <path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.8"
-                        strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-              {showAllTabs && (
-                <div className="all-tabs" role="listbox" aria-label="全部标签"
-                     onKeyDown={(e) => {
-                       if (e.key === "ArrowDown") { e.preventDefault(); setAllIdx((i) => (i + 1) % tabCount); }
-                       else if (e.key === "ArrowUp") { e.preventDefault(); setAllIdx((i) => (i - 1 + tabCount) % tabCount); }
-                       else if (e.key === "Home") { e.preventDefault(); setAllIdx(0); }
-                       else if (e.key === "End") { e.preventDefault(); setAllIdx(tabCount - 1); }
-                       else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAllTab(workTabs[allIdx]); }
-                       else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeAllTabsMenu(); }
-                       else if (e.key === "Tab") { setShowAllTabs(false); }
-                     }}>
-                  <div className="all-tabs-head"><span>已打开的标签</span><b>{tabCount}</b></div>
-                  <div className="all-tabs-list">
-                    {workTabs.map((t, i) => (
-                      <button type="button" key={t.key} role="option" aria-selected={t.active}
-                              className={i === allIdx ? "kbd" : ""} title={t.title}
-                              onMouseEnter={() => setAllIdx(i)}
-                              onClick={() => selectAllTab(t)}>
-                        <span className="all-tabs-name">{t.name}</span>
-                        {t.active && <span className="all-tabs-check" aria-hidden="true">✓</span>}
-                      </button>
-                    ))}
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setAllIdx(e.key === "ArrowDown" ? Math.min(tabCount - 1, Math.max(0, activeIdx))
+                                                            : Math.max(0, Math.min(tabCount - 1, activeIdx)));
+                            setShowAllTabs(true);
+                          }
+                        }}>
+                  <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true" focusable="false">
+                    <path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.8"
+                          strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                {showAllTabs && (
+                  <div className="all-tabs" role="listbox" aria-label="全部标签"
+                       onKeyDown={(e) => {
+                         if (e.key === "ArrowDown") { e.preventDefault(); setAllIdx((i) => (i + 1) % tabCount); }
+                         else if (e.key === "ArrowUp") { e.preventDefault(); setAllIdx((i) => (i - 1 + tabCount) % tabCount); }
+                         else if (e.key === "Home") { e.preventDefault(); setAllIdx(0); }
+                         else if (e.key === "End") { e.preventDefault(); setAllIdx(tabCount - 1); }
+                         else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAllTab(workTabs[allIdx]); }
+                         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeAllTabsMenu(); }
+                         else if (e.key === "Tab") { setShowAllTabs(false); }
+                       }}>
+                    <div className="all-tabs-head"><span>已打开的标签</span><b>{tabCount}</b></div>
+                    <div className="all-tabs-list">
+                      {workTabs.map((t, i) => (
+                        <button type="button" key={t.key} role="option" aria-selected={t.active}
+                                className={i === allIdx ? "kbd" : ""} title={t.title}
+                                onMouseEnter={() => setAllIdx(i)}
+                                onClick={() => selectAllTab(t)}>
+                          <span className="all-tabs-name">{t.name}</span>
+                          {t.active && <span className="all-tabs-check" aria-hidden="true">✓</span>}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
+          </div>
+          <button type="button" ref={openBtnRef}
+                  className={`workspace-open${narrow ? " boxed" : ""}${openCompact ? " compact" : ""}`}
+                  aria-label="打开 PDF 或 OFD" title="打开 PDF 或 OFD"
+                  onClick={() => void openViaNative()}>
+            {openCompact ? "＋" : "＋ 打开"}
+          </button>
+          <div className="spine-drag-space" aria-hidden="true"
+               onContextMenu={(e) => {
+                 e.preventDefault();
+                 ctxReturnRef.current = homeTabRef.current;
+                 setCtxMenu({ x: e.clientX, y: e.clientY, targetKey: null });
+                 setCtxIdx(0);
+               }} />
         </div>
-        <button type="button" className={`workspace-open${narrow ? " boxed" : ""}${narrow && tabCount >= 2 ? " compact" : ""}`}
-                aria-label="打开 PDF 或 OFD" title="打开 PDF 或 OFD"
-                onClick={() => void openViaNative()}>
-          {narrow ? (tabCount >= 2 ? "＋" : "＋ 打开") : "＋ 打开"}
-        </button>
         <input ref={openInputRef} type="file" hidden accept=".pdf,.ofd" multiple
                onChange={(e) => { openPdfFromBar(e.target.files); e.target.value = ""; }} />
         <div className="spine-actions" role="group" aria-label="全局操作">
-          <button type="button" className="gact gact-find" title="查找功能（Ctrl+K）" onClick={openFind}>
-            <Icon name="search" /> 查找功能
+          <button type="button" className={`gact gact-find${compactFind ? " gact-icon" : ""}`}
+                  aria-label="查找功能" title="查找功能（Ctrl+K）" onClick={openFind}>
+            <Icon name="search" size={compactFind ? 17 : 15} />
+            {!compactFind && (
+              <>
+                <span className="gact-find-label">查找功能</span>
+                <kbd className="gact-kbd">Ctrl+K</kbd>
+              </>
+            )}
           </button>
-          <button type="button" className={`gact gact-tasks${running >= 10 ? " many" : ""}`}
+          <button type="button" ref={tasksBtnRef}
+                  className={`gact gact-icon gact-tasks${running > 0 ? " active" : ""}`}
                   aria-expanded={showTasks}
+                  aria-label={running > 0 ? `任务与结果，${running} 个进行中` : "任务与结果"}
                   title={running > 0 ? `任务与结果 · ${running} 个进行中` : "任务与结果"}
-                  onClick={() => { setShowFind(false); setShowTasks((v) => !v); }}>
-            {running > 0 ? `任务 · ${running}` : "任务"}
+                  onClick={() => { setShowFind(false); setShowAllTabs(false); setCtxMenu(null); setShowTasks((v) => !v); }}>
+            <Icon name="tasks" size={17} />
+            {running > 0 && <span className="gact-badge" aria-hidden="true">{running > 99 ? "99+" : running}</span>}
           </button>
-          <button type="button" className="gact gact-settings" aria-current={route === "settings" ? "page" : undefined}
-                  onClick={() => (location.hash = "#/settings")}>设置</button>
+          <button type="button" className="gact gact-icon gact-settings"
+                  aria-label="设置" title="设置"
+                  aria-current={route === "settings" ? "page" : undefined}
+                  onClick={() => { setShowTasks(false); setShowAllTabs(false); setCtxMenu(null); location.hash = "#/settings"; }}>
+            <Icon name="settings" size={17} />
+          </button>
         </div>
+        {desktopChrome && (
+          <>
+            <span className="spine-win-sep" aria-hidden="true" />
+            <div className="win-controls" role="group" aria-label="窗口控制">
+              <button type="button" className="win-btn" aria-label="最小化" title="最小化"
+                      onClick={() => void windowControl("minimize")}>
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+                  <path d="M0 5h10" stroke="currentColor" strokeWidth="1" shapeRendering="crispEdges" />
+                </svg>
+              </button>
+              <button type="button" className="win-btn" aria-label={maximized ? "还原窗口" : "最大化窗口"}
+                      title={maximized ? "还原" : "最大化"}
+                      onClick={() => void windowControl("toggle_maximize").then((v) => {
+                        if (typeof v === "boolean") setMaximized(v);
+                        else setMaximized((m) => !m);
+                      })}>
+                {maximized ? (
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+                    <path d="M2.5 2.5V0.5h7v7H7.5M0.5 2.5h7v7h-7z" fill="none" stroke="currentColor" strokeWidth="1" shapeRendering="crispEdges" />
+                  </svg>
+                ) : (
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+                    <rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="1" shapeRendering="crispEdges" />
+                  </svg>
+                )}
+              </button>
+              <button type="button" className="win-btn win-btn-close" aria-label="关闭窗口" title="关闭"
+                      onClick={() => void windowControl("close")}>
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+                  <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+          </>
+        )}
       </div>
       {onPdfTab ? (
         <nav className="doc-modes" aria-label="文档模式">
@@ -661,7 +787,7 @@ export default function Spine({ route }: { route: string }) {
         </div>
       )}
       {showTasks && (
-        <div className="task-popover" role="dialog" aria-label="任务与结果">
+        <div className="task-popover" ref={tasksPopoverRef} role="dialog" aria-label="任务与结果">
           <div className="task-popover-head">
             <strong>任务与结果</strong>
             <span className="spacer" />
@@ -698,7 +824,7 @@ function TaskRow({ task }: { task: Task }) {
   const openResult = () => {
     const target = resultFile || firstOut;
     if (target?.id && target.kind === "pdf") openFile(target as any);
-    else if (firstOut?.id) openPath({ id: firstOut.id }).catch(() => {});
+    else if (firstOut?.id) openPath({ id: firstOut.id }).catch((e) => toast(`无法打开位置：${(e as Error).message}`, true));
   };
   const canCancel = task.status === "running";
   const canRetry = ["error", "cancelled", "interrupted"].includes(task.status);

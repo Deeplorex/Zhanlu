@@ -177,7 +177,7 @@ export default function MergeTask() {
               <h3>合并完成</h3>
               <p>{doneFile.name} 已生成{doneFile.path ? ` · ${doneFile.path}` : ""}；原文件保持不变。</p>
               <div className="pages-save-actions">
-                <button type="button" className="btn" onClick={() => openPath({ id: doneFile.id }).catch(() => {})}>打开位置</button>
+                <button type="button" className="btn" onClick={() => openPath({ id: doneFile.id }).catch((e) => toast(`无法打开位置：${(e as Error).message}`, true))}>打开位置</button>
                 <button type="button" className="btn primary" onClick={() => openFile(doneFile)}>打开阅读</button>
               </div>
               <button type="button" className="btn sm ghost" onClick={() => { job.reset(); job.setParams({ ...job.params }); }} style={{ marginTop: 8 }}>再合并一次</button>

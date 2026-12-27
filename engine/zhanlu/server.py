@@ -93,6 +93,12 @@ def api_ocr_pack(_q, body) -> dict:
     if body and body.get("uninstall"):
         result = jobs.ocrpdf.uninstall(body.get("tier"))
         return {"ok": True, **result, "status": jobs.ocrpdf.plugin_status()}
+    if body and "active" in body:
+        try:
+            status = jobs.ocrpdf.set_active_tier(str(body.get("active") or ""))
+            return {"ok": True, **status}
+        except jobs.pdfops.OpError as exc:
+            raise ApiError(400, str(exc)) from exc
     return jobs.ocrpdf.plugin_status()
 
 

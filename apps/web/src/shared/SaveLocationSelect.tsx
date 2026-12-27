@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { AppCtx } from "../app/AppContext";
 import { pickFolder } from "./api";
 
 export type SaveMode = "default" | "source" | "custom";
@@ -11,6 +12,7 @@ export default function SaveLocationSelect({ mode, customDir, onMode, onCustomDi
   onMode: (m: SaveMode) => void;
   onCustomDir: (dir: string) => void;
 }) {
+  const { toast } = React.useContext(AppCtx);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -41,7 +43,7 @@ export default function SaveLocationSelect({ mode, customDir, onMode, onCustomDi
           close();
         }
       } catch (e) {
-        alert(`无法打开目录选择：${(e as Error).message}`);
+        toast(`无法打开目录选择：${(e as Error).message}`, true);
       } finally {
         setBusy(false);
       }

@@ -34,7 +34,7 @@ export default function ReaderConvertPanel({ file, target, onTargetChange, refre
   refreshFiles: () => Promise<void>;
   pageNum: number;
 }) {
-  const { appInfo, readerView, saveReaderView } = React.useContext(AppCtx);
+  const { appInfo, readerView, saveReaderView, toast } = React.useContext(AppCtx);
   const job = useJob("convert_pdf");
   const [range, setRange] = useState<"all" | "current" | "custom">("all");
   const [pages, setPages] = useState("");
@@ -53,7 +53,14 @@ export default function ReaderConvertPanel({ file, target, onTargetChange, refre
     ? { id: file.id, target, pages: effPages, dpi, prefix, dir: dirParam }
     : { id: file.id, target, pages: effPages, prefix, dir: dirParam };
 
+  // 切换目标格式时清理上一目标的完成态与运行错误，保留有效的页范围、前缀、DPI 与保存位置
+  const prevTargetRef = useRef(target);
   useEffect(() => {
+    if (prevTargetRef.current !== target) {
+      prevTargetRef.current = target;
+      submittedFor.current = null;
+      job.reset();
+    }
     job.setParams(params);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file.id, target, effPages, dpi, prefix, dirParam]);
@@ -111,7 +118,7 @@ export default function ReaderConvertPanel({ file, target, onTargetChange, refre
           <div className="convert-done" role="status">
             <h3>转换完成 · {finished.length} 个文件</h3>
             <div className="pages-save-actions">
-              <button type="button" className="btn" onClick={() => openPath({ id: finished[0].id }).catch(() => {})}>打开结果位置</button>
+              <button type="button" className="btn" onClick={() => openPath({ id: finished[0].id }).catch((e) => toast(`无法打开位置：${(e as Error).message}`, true))}>打开结果位置</button>
               <button type="button" className="btn primary" onClick={again}>再次转换</button>
             </div>
           </div>

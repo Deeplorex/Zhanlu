@@ -169,7 +169,8 @@ impl EngineKeeper {
                         .window("main")
                         .local(false)
                         .remote(format!("http://127.0.0.1:{port}"))
-                        .permission("allow-startup-status");
+                        .permission("allow-startup-status")
+                        .permission("allow-window-control");
                     if let Err(error) = app.add_capability(capability) {
                         let mut engine = e;
                         let _ = engine.child.kill();
@@ -271,6 +272,61 @@ async fn startup_status(
     Ok(())
 }
 
+fn verify_window_control_origin(
+    label: &str,
+    url: &tauri::Url,
+    engine: Option<&Engine>,
+) -> Result<(), String> {
+    if label != "main" {
+        return Err("窗口控制请求窗口不匹配".into());
+    }
+    let trusted = engine.is_some_and(|e| is_engine_url(url, e.port, &e.token));
+    if !trusted {
+        return Err("窗口控制会话不匹配".into());
+    }
+    Ok(())
+}
+
+/// 受会话校验的桌面窗口控制命令（最小化、最大化/还原、关闭、拖拽、查询状态）。
+#[tauri::command]
+async fn window_control(
+    window: WebviewWindow,
+    keeper: State<'_, Arc<EngineKeeper>>,
+    action: String,
+) -> Result<bool, String> {
+    let url = window.url().map_err(|e| e.to_string())?;
+    {
+        let guard = keeper.engine.lock().unwrap();
+        verify_window_control_origin(window.label(), &url, guard.as_ref())?;
+    }
+    match action.as_str() {
+        "minimize" => {
+            window.minimize().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        "toggle_maximize" => {
+            let max = window.is_maximized().map_err(|e| e.to_string())?;
+            if max {
+                window.unmaximize().map_err(|e| e.to_string())?;
+                Ok(false)
+            } else {
+                window.maximize().map_err(|e| e.to_string())?;
+                Ok(true)
+            }
+        }
+        "close" => {
+            window.close().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        "start_drag" => {
+            window.start_dragging().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        "is_maximized" => window.is_maximized().map_err(|e| e.to_string()),
+        _ => Err("未知窗口操作".into()),
+    }
+}
+
 enum EngineState {
     Healthy,
     Miss, // 端口在但未响应（可能正在忙，也可能假死）
@@ -346,7 +402,7 @@ pub fn run() {
     let pending = Arc::new(Mutex::new(if initial.is_empty() { Vec::new() } else { vec![serde_json::json!(initial)] }));
     let next_files = pending.clone();
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![startup_status])
+        .invoke_handler(tauri::generate_handler![startup_status, window_control])
         .plugin(tauri_plugin_single_instance::init(move |app, args, cwd| {
             if let Ok(mut queue) = next_files.lock() {
                 let paths = pdf_paths(args.into_iter().skip(1), std::path::Path::new(&cwd));
@@ -441,6 +497,8 @@ pub fn run() {
             .inner_size(1280.0, 860.0)
             .min_inner_size(840.0, 600.0)
             .center()
+            .decorations(false)
+            .shadow(true)
             // 工作台就绪即最大化呈现；隐藏期间只记录标志，show() 时平台层执行 SW_MAXIMIZE
             .maximized(true)
             .visible(false)
@@ -451,6 +509,10 @@ pub fn run() {
                         return Promise.reject(new Error('界面资源加载失败，等待重新加载'));
                     }
                     return window.__TAURI_INTERNALS__.invoke('startup_status', { phase, message: message ?? null });
+                };
+                window.__ZHANLU_WINDOW__ = {
+                    isDesktop: true,
+                    control: (action) => window.__TAURI_INTERNALS__.invoke('window_control', { action }),
                 };
                 window.addEventListener('error', event => {
                     if (!(event instanceof ErrorEvent) && !(event.target instanceof HTMLScriptElement)
@@ -488,21 +550,36 @@ pub fn run() {
             let app_for_watch = app.handle().clone();
             std::thread::spawn(move || watch_engine(keeper_for_watch, app_for_watch));
 
+            let win_for_state = win.clone();
+            let last_maximized = AtomicBool::new(true);
             win.on_window_event(move |e| {
-                if matches!(e, WindowEvent::Destroyed) {
-                    keeper_for_close.running.store(false, Ordering::Relaxed);
-                    // 后台线程可能正在握手尚未登记的引擎：置位取消并给它收尾时间，
-                    // 避免退出时遗留孤儿引擎进程（握手轮询 ≤300ms + 探测读超时 3s，上限给足）。
-                    for _ in 0..120 {
-                        let Ok(guard) = keeper_for_close.spawn_lock.try_lock() else {
-                            std::thread::sleep(Duration::from_millis(50));
-                            continue;
-                        };
-                        drop(guard);
-                        break;
+                match e {
+                    WindowEvent::Resized(_) => {
+                        if let Ok(maximized) = win_for_state.is_maximized() {
+                            if last_maximized.swap(maximized, Ordering::Relaxed) != maximized {
+                                let script = format!(
+                                    "window.dispatchEvent(new CustomEvent('zhanlu:window-state',{{detail:{{maximized:{maximized}}}}}));"
+                                );
+                                let _ = win_for_state.eval(&script);
+                            }
+                        }
                     }
-                    keeper_for_close.kill_current();
-                    app_for_close.exit(0);
+                    WindowEvent::Destroyed => {
+                        keeper_for_close.running.store(false, Ordering::Relaxed);
+                        // 后台线程可能正在握手尚未登记的引擎：置位取消并给它收尾时间，
+                        // 避免退出时遗留孤儿引擎进程（握手轮询 ≤300ms + 探测读超时 3s，上限给足）。
+                        for _ in 0..120 {
+                            let Ok(guard) = keeper_for_close.spawn_lock.try_lock() else {
+                                std::thread::sleep(Duration::from_millis(50));
+                                continue;
+                            };
+                            drop(guard);
+                            break;
+                        }
+                        keeper_for_close.kill_current();
+                        app_for_close.exit(0);
+                    }
+                    _ => {}
                 }
             });
 
@@ -564,5 +641,12 @@ mod tests {
         let cwd = std::path::Path::new(r"D:\资料");
         let args = [r"C:\文件\通知.ofd", "notes.txt"].map(String::from);
         assert_eq!(pdf_paths(args.into_iter(), cwd), vec![r"C:\文件\通知.ofd"]);
+    }
+
+    #[test]
+    fn window_control_rejects_wrong_label_or_missing_engine() {
+        let url = "http://127.0.0.1:8741/?token=current#/home".parse::<tauri::Url>().unwrap();
+        assert!(super::verify_window_control_origin("splash", &url, None).is_err());
+        assert!(super::verify_window_control_origin("main", &url, None).is_err());
     }
 }

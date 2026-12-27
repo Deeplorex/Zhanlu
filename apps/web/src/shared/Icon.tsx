@@ -5,7 +5,7 @@ export type IconName =
   | "read" | "pages" | "convert" | "search" | "ai" | "split" | "merge"
   | "images" | "output" | "print" | "trash" | "markdown" | "expand" | "play"
   | "file" | "text" | "word" | "table" | "chevron-left" | "chevron-right"
-  | "plus" | "minus" | "shrink" | "rotate";
+  | "plus" | "minus" | "shrink" | "rotate" | "tasks" | "settings";
 
 const sources = import.meta.glob<string>("../../../../assets/icons/*.svg", {
   query: "?raw", import: "default", eager: true,

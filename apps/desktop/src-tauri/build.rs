@@ -5,7 +5,7 @@ fn main() {
     std::fs::copy(artwork, "../static/startup.png").expect("复制启动品牌图失败");
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["startup_status"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["startup_status", "window_control"])),
     )
     .expect("生成桌面资源失败");
 }

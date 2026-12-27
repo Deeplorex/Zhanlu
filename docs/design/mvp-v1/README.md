@@ -2,6 +2,18 @@
 
 [打开 06 · 现行交互改版](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=52-2)。这是迁移后首版开发的界面基线。`03 · 核心界面（历史参考·非开发基线）`、`04 · MVP 完整场景（历史参考·非开发基线）` 保留作历史场景参考，旧画板也已逐一标记。现行改版画板由可编辑文字与图层构成，沿用现有配色与视觉气质。设计描述目标产品，不暗示现有代码已经达到发布标准。
 
+## 2026-12-27 沉浸式操作栏与全面体检修复
+
+桌面壳移除 Windows 原生标题栏（`decorations(false)` + `shadow(true)`），改为类似 AGY / Codex 的 `48 px` 单行沉浸式操作栏。品牌名精炼为「湛卢」，`＋ 打开` 紧贴最后一个可见工作标签右侧，其后至全局操作区之间为连续拖拽与双击最大化区；右侧全局操作采用**方案 A**：宽窗（`> 960 px`）使用低噪暖灰搜索胶囊（`🔍 查找功能  Ctrl+K`）＋ 任务/设置 `32×32` 无边框幽灵图标按钮（任务运行态带铜色数字角标，设置当前页为铜色柔底），窄窗（`≤ 960 px`）全部收为三枚 `32×32` 图标按钮，再接 Windows 11 规格的最小化、最大化/还原及关闭按钮（悬停 `#C42B1C` 红底白字）。组件沉淀于 `02 · 组件` 的 `20261227/Icon/tasks`（`322:256`）、`20261227/Icon/settings`（`322:260`）、`20261227/Window controls`（`319:232`）与 `20261227/Immersive titlebar`（`319:352`）。
+
+同时修复 15 项界面、体验与功能缺陷，包括 `.btn.primary:hover` 青色泄露、全局 `Noto Sans SC` 字体声明、任务面板点击外部关闭、宽屏左栏可收起、选区浮层边界夹紧与翻转、首页直接开始图标与可点击最近任务、拆分「整理当前 PDF」模式直达、转换切换清空旧完成态、OCR 标准/高级双档独立安装与真实持久化切换、本地 AI「刷新状态」可用及应用内卸载确认框等。
+
+| 场景 | 1280 px | 840 px |
+| --- | --- | --- |
+| 阅读与沉浸式顶栏 | [179 阅读](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=320-12456) | [180 阅读（图标轨）](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=320-12585) |
+| 首页与多标签最大化态 | [181 首页](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=320-12697) | [182 多标签与最大化态](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=320-12830) |
+| 窗口控制态与 OCR 双档规范 | [183 状态与 OCR 档位规范](https://www.figma.com/design/IaCGBXWJCtRnWoOFba86RK?node-id=320-12983) | — |
+
 ## 2026-12-14 合并 PDF 的页面尺寸
 
 画板 169–178 更新独立合并任务的「生成前核对」。135–136 继续作为源页缩略图参考。点击 169 或 170 的「统一为 A4 纵向」可进入相同宽度的核对状态。见[交互说明](interaction-2026-10.md#合并时的页面尺寸)。

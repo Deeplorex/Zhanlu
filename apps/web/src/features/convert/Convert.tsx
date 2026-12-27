@@ -49,7 +49,7 @@ export default function Convert() {
   const [imgSaveMode, setImgSaveMode] = useState<SaveMode>("default");
   const [dragged, setDragged] = useState<number | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const imageDropRef = useRef<HTMLButtonElement>(null);
+  const imageDropRef = useRef<HTMLElement>(null);
 
   const imageMode = images.length > 0 && !pdfFile;
   const busy = pdfJob.busy || imgJob.busy;
@@ -177,7 +177,7 @@ export default function Convert() {
       <h1 className="page-title">{imageMode ? "图片转 PDF" : "转换文件"}</h1>
 
       <div className="task-grid">
-        <section className="task-main-card">
+        <section className="task-main-card" ref={imageDropRef}>
           <h2>{imageMode ? "图片与页序" : "转换设置"}</h2>
           {!pdfFile && !images.length && (
             <DropZone accept=".pdf,.png,.jpg,.jpeg" formats="PDF 或 PNG/JPG（可多张图片）"
@@ -205,7 +205,7 @@ export default function Convert() {
                   </div>
                 </div>
               ))}
-              <button ref={imageDropRef} type="button" className="image-add-tile" style={{ background: "transparent" }} disabled={busy} onClick={pickMoreImages}
+              <button type="button" className="image-add-tile" style={{ background: "transparent" }} disabled={busy} onClick={pickMoreImages}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void addMoreImages(Array.from(e.dataTransfer.files)); }}>＋ 继续添加</button>
               <input ref={imageInputRef} type="file" hidden multiple accept=".png,.jpg,.jpeg"
@@ -277,7 +277,7 @@ export default function Convert() {
               <p>{(doneImage || doneFiles[0]).name}{(doneImage || doneFiles[0]).path ? ` · ${(doneImage || doneFiles[0]).path}` : ""}</p>
               <p>原文件保持不变，结果已另存。</p>
               <div className="pages-save-actions">
-                <button type="button" className="btn" onClick={() => openPath({ id: (doneImage || doneFiles[0]).id }).catch(() => {})}>打开结果位置</button>
+                <button type="button" className="btn" onClick={() => openPath({ id: (doneImage || doneFiles[0]).id }).catch((e) => toast(`无法打开位置：${(e as Error).message}`, true))}>打开结果位置</button>
                 {doneImage && <button type="button" className="btn primary" onClick={() => openFile(doneImage)}>打开阅读</button>}
               </div>
               <button type="button" className="btn sm ghost" onClick={() => {
@@ -317,8 +317,8 @@ export default function Convert() {
                 </>
               ) : (
                 <>
-                  <label className="field"><span>文件名前缀</span>
-                    <input className="input" value={prefix} onChange={(e) => setPrefix(e.target.value)} aria-label="文件名前缀" />
+                  <label className="field"><span>{target === "png" || target === "jpg" ? "文件名前缀" : "文件名（不含扩展名）"}</span>
+                    <input className="input" value={prefix} onChange={(e) => setPrefix(e.target.value)} aria-label={target === "png" || target === "jpg" ? "文件名前缀" : "输出文件名"} />
                   </label>
                 </>
               )}

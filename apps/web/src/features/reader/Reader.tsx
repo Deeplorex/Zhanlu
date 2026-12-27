@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { AppCtx } from "../../app/AppContext";
-import { cancelTask, get, jobsRun, post, rawUrl, uploadFiles, waitTask } from "../../shared/api";
+import { cancelTask, get, isLocalUrl, jobsRun, post, rawUrl, uploadFiles, waitTask } from "../../shared/api";
 import { openRegistered, pickPdfsNative } from "../../shared/nativeOpen";
 import Icon from "../../shared/Icon";
 import SwordProgress, { swordRunningText } from "../../shared/SwordProgress";
@@ -550,7 +550,7 @@ export default function Reader() {
       const hit = (actRes.effective && cfgRes.configs.find((c) => c.id === actRes.effective)) || null;
       if (!hit) { toast("请先在设置中连接模型，再识别目录。", true); return; }
       const host = new URL(hit.baseurl).hostname.toLowerCase();
-      picked = { id: hit.id, local: ["127.0.0.1", "localhost", "[::1]"].includes(host), host, model: hit.model };
+      picked = { id: hit.id, local: isLocalUrl(hit.baseurl), host, model: hit.model };
     } catch (e) { toast(`无法读取模型配置：${(e as Error).message}`, true); return; }
     if (!picked.local && tocConfirmedRef.current !== `${file.id}:${picked.id}`) {
       try {
@@ -756,6 +756,10 @@ export default function Reader() {
   }, [tab]);
 
   const openPanelTab = (t: SideTab) => {
+    if (docMode === "reader" && tab === t && sideOpen) {
+      setSideOpen(false);
+      return;
+    }
     sideTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setDocMode("reader");
     setTab(t);
@@ -796,42 +800,42 @@ export default function Reader() {
   // 上下文工具组（2026-10-26 基线）：整组按窗口宽度居中，槽位固定，竖线分隔打印
   // OFD：无页面整理/转换 PDF 工具；阅读组不含 AI 与 OCR（引擎按 PDF 处理）
   const tools: React.ReactNode[] = !isOfd && readerBodyMode === "pages" ? [
-    <button key="organize" type="button" className="tact on" style={{ width: 144 }} aria-current="page"><Icon name="pages" />整理当前 PDF</button>,
-    <button key="split" type="button" className="tact" style={{ width: 160 }} title="在任务标签中选择规则并另存"
+    <button key="organize" type="button" className="tact on" aria-current="page"><Icon name="pages" />整理当前 PDF</button>,
+    <button key="split" type="button" className="tact" title="在任务标签中选择规则并另存"
             onClick={() => startTask("split", [file!])}><Icon name="split" />拆分成多个 PDF</button>,
-    <button key="merge" type="button" className="tact" style={{ width: 152 }} title="建立独立任务标签"
+    <button key="merge" type="button" className="tact" title="建立独立任务标签"
             onClick={() => startTask("merge", [])}><Icon name="merge" />合并多份 PDF</button>,
     <span key="sep" className="tsep" aria-hidden="true" />,
-    <button key="print" type="button" className="tact" style={{ width: 88 }} onClick={requestPrint}
+    <button key="print" type="button" className="tact" onClick={requestPrint}
             disabled={!doc || printing} aria-busy={printing}><Icon name="print" />打印</button>,
   ] : !isOfd && readerBodyMode === "convert" ? [
-    <button key="img" type="button" className={"tact" + (convertTarget === "png" || convertTarget === "jpg" ? " on" : "")} style={{ width: 144 }}
+    <button key="img" type="button" className={"tact" + (convertTarget === "png" || convertTarget === "jpg" ? " on" : "")}
             aria-pressed={convertTarget === "png" || convertTarget === "jpg"}
             onClick={() => setConvertTarget(convertTarget === "jpg" ? "jpg" : "png")}><Icon name="images" />转换为图片</button>,
-    <button key="md" type="button" className={"tact" + (convertTarget === "md" ? " on" : "")} style={{ width: 200 }}
+    <button key="md" type="button" className={"tact" + (convertTarget === "md" ? " on" : "")}
             aria-pressed={convertTarget === "md"} onClick={() => setConvertTarget("md")}><Icon name="markdown" />转换为 Markdown</button>,
-    <button key="txt" type="button" className={"tact" + (convertTarget === "txt" ? " on" : "")} style={{ width: 120 }}
+    <button key="txt" type="button" className={"tact" + (convertTarget === "txt" ? " on" : "")}
             aria-pressed={convertTarget === "txt"} onClick={() => setConvertTarget("txt")}><Icon name="output" />提取 TXT</button>,
-    <button key="ocr" type="button" className="tact" style={{ width: 152 }} onClick={() => void runOcr()}
+    <button key="ocr" type="button" className="tact" onClick={() => void runOcr()}
             title="当前页无文字层时先在本机识别"><Icon name="search" />扫描页先 OCR</button>,
   ] : [
-    <button key="thumbs" type="button" className={"tact" + (tab === "thumbs" && sideOpen ? " on" : "")} style={{ width: 96 }}
+    <button key="thumbs" type="button" className={"tact" + (tab === "thumbs" && sideOpen ? " on" : "")}
             aria-pressed={tab === "thumbs" && sideOpen} onClick={() => openPanelTab("thumbs")}><Icon name="pages" />缩略图</button>,
-    <button key="bookmarks" type="button" className={"tact" + (tab === "bookmarks" && sideOpen ? " on" : "")} style={{ width: 88 }}
+    <button key="bookmarks" type="button" className={"tact" + (tab === "bookmarks" && sideOpen ? " on" : "")}
             aria-pressed={tab === "bookmarks" && sideOpen} onClick={() => openPanelTab("bookmarks")}><Icon name="read" />目录</button>,
-    <button key="search" type="button" className={"tact" + (tab === "search" && sideOpen ? " on" : "")} style={{ width: 112 }}
+    <button key="search" type="button" className={"tact" + (tab === "search" && sideOpen ? " on" : "")}
             aria-pressed={tab === "search" && sideOpen} onClick={() => openPanelTab("search")}><Icon name="search" />查找文字</button>,
     ...(!isOfd ? [
-      <button key="ai" type="button" className={"tact" + (aiOpen ? " on" : "")} style={{ width: 112 }}
+      <button key="ai" type="button" className={"tact" + (aiOpen ? " on" : "")}
               aria-pressed={aiOpen} title="打开当前 PDF 的 AI 对话" onClick={toggleAi}><Icon name="ai" />AI 阅读</button>,
       <span key="sep1" className="tsep" aria-hidden="true" />,
     ] : []),
-    <button key="immersive" type="button" className="tact" style={{ width: 112 }} title="全屏预览：隐藏界面沉浸阅读（Esc 退出）"
+    <button key="immersive" type="button" className="tact" title="全屏预览：隐藏界面沉浸阅读（Esc 退出）"
             onClick={() => setImmersive("read")} disabled={!doc}><Icon name="expand" />全屏预览</button>,
-    <button key="present" type="button" className="tact" style={{ width: 88 }} title="放映：整页居中逐页演示，← → 翻页"
+    <button key="present" type="button" className="tact" title="放映：整页居中逐页演示，← → 翻页"
             onClick={() => setImmersive("slideshow")} disabled={!doc}><Icon name="play" />放映</button>,
     <span key="sep" className="tsep" aria-hidden="true" />,
-    <button key="print" type="button" className="tact" style={{ width: 88 }} onClick={requestPrint}
+    <button key="print" type="button" className="tact" onClick={requestPrint}
             disabled={!doc || printing} aria-busy={printing}><Icon name="print" />打印</button>,
   ];
 
@@ -873,7 +877,7 @@ export default function Reader() {
         )}
         {readerBodyMode !== "pages" && (
           <>
-            {!narrow || (narrow && sideOpen) ? (
+            {sideOpen ? (
               <SidePanel file={sideFile} tab={tab} sideOpen={sideOpen} onClose={closeSidePanel} passwordProtected={passwordProtected}
                          narrow={narrow} overlay={narrow} doc={doc} pageNum={pageNum} jump={jump} info={info}
                          sizes={thumbSizes}
@@ -889,13 +893,13 @@ export default function Reader() {
                          }}
                          openOcrResult={() => { if (ocrDone) { saveReaderView(ocrDone.id, { page: pageNum, tab: "search", query }); openFile(ocrDone, pageNum); } }}
                          appOcrAvailable={!!appInfo?.ocr_available} />
-            ) : (
+            ) : narrow ? (
               <aside className="side-rail" aria-label="侧栏导航" ref={railRef}>
                 <button type="button" data-tab="thumbs" className={tab === "thumbs" ? "on" : ""} aria-label="缩略图" title="缩略图" onClick={() => openPanelTab("thumbs")}><Icon name="pages" /></button>
                 <button type="button" data-tab="bookmarks" className={tab === "bookmarks" ? "on" : ""} aria-label="目录" title="目录" onClick={() => openPanelTab("bookmarks")}><Icon name="read" /></button>
                 <button type="button" data-tab="search" className={tab === "search" ? "on" : ""} aria-label="查找文字" title="查找文字" onClick={() => openPanelTab("search")}><Icon name="search" /></button>
               </aside>
-            )}
+            ) : null}
             <div className="canvas" ref={scrollRef} tabIndex={-1}>
               {docErr ? (
                 <div className="ofd-note">
@@ -945,7 +949,7 @@ export default function Reader() {
         <span className="sb-dot">·</span>
         {/* 页面整理：有待应用变更 / 已另存为新 PDF；其余情况为已保存的原文件 */}
         <span>{pagesDirty ? "有待应用变更" : pagesSavedAs ? "已另存" : "已保存"}</span>
-        {(docStatus || restored) && <span className="sb-note">{docStatus || ""}</span>}
+        {docStatus && <span className="sb-note">{docStatus}</span>}
         {viewRotate ? <span className="sb-note">视图旋转 {viewRotate}°</span> : null}
         {info?.encrypted && <span className="badge danger">已加密</span>}
         <span className="spacer" />
@@ -1273,6 +1277,17 @@ function SelectionPopup({ popup, onCopy, onAi, onClose }: {
   onCopy: () => void; onAi: (a: "explain" | "translate") => void; onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [left, setLeft] = useState(popup.x);
+  const below = popup.y < 52;
+  useEffect(() => {
+    const el = ref.current;
+    const host = el?.offsetParent as HTMLElement | null;
+    if (!el || !host) { setLeft(popup.x); return; }
+    const half = el.offsetWidth / 2;
+    const minX = 12;
+    const maxX = Math.max(minX, host.scrollWidth - el.offsetWidth - 12);
+    setLeft(Math.min(maxX, Math.max(minX, popup.x - half)));
+  }, [popup.x, popup.text]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose(); };
@@ -1281,8 +1296,8 @@ function SelectionPopup({ popup, onCopy, onAi, onClose }: {
     return () => { removeEventListener("keydown", onKey); removeEventListener("mousedown", onDown); };
   }, [onClose]);
   return (
-    <div className="sel-popup" ref={ref} role="toolbar" aria-label="选区操作"
-         style={{ left: popup.x, top: popup.y }}>
+    <div className={`sel-popup ${below ? "below" : "above"}`} ref={ref} role="toolbar" aria-label="选区操作"
+         style={{ left, top: below ? Math.max(8, popup.y + 34) : popup.y }}>
       <span className="sel-preview">{popup.text.slice(0, 40)}{popup.text.length > 40 ? "…" : ""}</span>
       <button type="button" onClick={onCopy}>复制</button>
       <button type="button" onClick={() => onAi("explain")}>AI 解释</button>

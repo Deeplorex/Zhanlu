@@ -12,6 +12,8 @@
   --z-success: #437966;
   --z-warning: #ad7130;
   --z-error: #b44840;
+  --spine-top-h: 48px;
+  --sans: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
 
   --bg: var(--z-canvas);
   --panel: var(--z-surface);

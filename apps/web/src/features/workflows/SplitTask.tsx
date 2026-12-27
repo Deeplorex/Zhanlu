@@ -25,7 +25,7 @@ function previewBox(size?: [number, number]): { width: number; height: number } 
 
 /** 独立拆分任务标签（Figma 43）：源文件入口、规则、源页预览与生成前核对同屏。 */
 export default function SplitTask() {
-  const { taskSeed, taskTabId, setTaskTabTitle, refreshFiles, openFile, tabs, toast } = React.useContext(AppCtx);
+  const { taskSeed, taskTabId, setTaskTabTitle, refreshFiles, openFile, saveReaderView, tabs, toast } = React.useContext(AppCtx);
   const job = useJob("split");
   const [file, setFile] = useState<FileEntry | null>(null);
   const [mode, setMode] = useState<Mode>("boundary");
@@ -109,7 +109,10 @@ export default function SplitTask() {
         <button type="button" className="task-crumb-back" onClick={backToSource}>返回源文档 ↗</button>
       </div>
       <div className="task-toolbar-row">
-        <button type="button" className="tlink" onClick={() => { if (file) openFile(file); else location.hash = "#/home"; }}>整理当前 PDF</button>
+        <button type="button" className="tlink" onClick={() => {
+          if (file) { saveReaderView(file.id, { mode: "pages" }); openFile(file); }
+          else location.hash = "#/home";
+        }}>整理当前 PDF</button>
         <button type="button" className="tlink on" aria-current="page">拆分成多个 PDF</button>
         <button type="button" className="tlink" onClick={() => (location.hash = "#/merge")}>合并多份 PDF</button>
         <span className="spacer" />
@@ -197,7 +200,7 @@ export default function SplitTask() {
               <h3>拆分完成 · {doneFiles.length} 个文件</h3>
               <p>{rangeText || "均已保存"}；原文件保持不变。</p>
               <div className="pages-save-actions">
-                <button type="button" className="btn" onClick={() => openPath({ id: doneFiles[0].id }).catch(() => {})}>打开结果位置</button>
+                <button type="button" className="btn" onClick={() => openPath({ id: doneFiles[0].id }).catch((e) => toast(`无法打开位置：${(e as Error).message}`, true))}>打开结果位置</button>
                 <button type="button" className="btn primary" onClick={() => openFile(doneFiles[0])}>打开阅读</button>
               </div>
               <button type="button" className="btn sm ghost" onClick={job.reset} style={{ marginTop: 8 }}>再拆一次</button>
@@ -231,8 +234,8 @@ export default function SplitTask() {
                 {saveMode === "source" && file?.source_dir && <p className="save-dir-hint" title={file.source_dir}>{file.source_dir}</p>}
               </div>
               <p className="task-card-note">{saveMode === "source"
-                ? "与源文件同目录保存；同名自动追加编号，不会覆盖已有文件。"
-                : "若文件同名，请更名或换目录；不会覆盖已有文件。"}</p>
+                ? "与源文件同目录保存；同名文件自动追加编号，不会覆盖已有文件。"
+                : "同名文件自动追加编号，不会覆盖已有文件。"}</p>
 
               <button type="button" className="convert-run" disabled={!job.preview?.ok || !file} onClick={run}>
                 开始拆分 →
