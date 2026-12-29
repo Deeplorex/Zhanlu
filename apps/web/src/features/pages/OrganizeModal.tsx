@@ -247,7 +247,7 @@ function InsertDialog({ file, plan, sel, resolveSize, initialSource, onRememberS
               <div className="dlg-box" id="organize-insert-source" title={source?.entry.path ?? undefined}>
                 {source ? `${source.entry.name}${source.probe?.pages ? "  ·  共 " + source.probe.pages + " 页" : ""}` : "尚未选择 PDF"}
               </div>
-              <button type="button" className="dlg-ghost narrow right" aria-busy={picking} onClick={() => void choose()}>
+              <button type="button" className="dlg-ghost narrow" aria-busy={picking} onClick={() => void choose()}>
                 {picking ? "…" : source ? "更换" : "选择"}
               </button>
             </div>
@@ -348,9 +348,9 @@ function SaveDialog({ name, onName, dir, onDir, job, onStart, onClose }: {
       <div className="cfield">
         <label className="convert-label" htmlFor="organize-save-dir">保存位置</label>
         <div className="dlg-source">
-          <div className={"dlg-box" + (dir ? " two" : "")} id="organize-save-dir" title={dir ?? undefined}>{dir ? shortDir(dir) : "应用输出目录（默认）"}</div>
-          {dir && <button type="button" className="dlg-ghost left-of-right" onClick={() => onDir(null)}>恢复默认</button>}
-          <button type="button" className="dlg-ghost right" aria-busy={picking} onClick={() => void choose()}>
+          <div className="dlg-box" id="organize-save-dir" title={dir ?? undefined}>{dir ? shortDir(dir) : "应用输出目录（默认）"}</div>
+          {dir && <button type="button" className="dlg-ghost" onClick={() => onDir(null)}>恢复默认</button>}
+          <button type="button" className="dlg-ghost" aria-busy={picking} onClick={() => void choose()}>
             {picking ? "选择中…" : dir ? "更改" : "选择位置"}
           </button>
         </div>

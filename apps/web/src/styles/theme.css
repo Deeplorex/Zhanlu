@@ -498,7 +498,7 @@
 .search-row { position: relative; }
 .side-search .search-row .input { height: 42px; }
 .search-row .input { padding-right: 30px; }
-.search-clear { position: absolute; right: 8px; top: 8px; border: 0; background: none; color: var(--z-muted); font-size: 15px; cursor: pointer; }
+.search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 5px; background: none; color: var(--z-muted); font-size: 15px; line-height: 1; cursor: pointer; }
 .search-count { margin: 10px 2px; color: var(--z-muted); font-size: 11px; }
 .hit-list { display: flex; flex-direction: column; gap: 8px; }
 .hit { display: flex; flex-direction: column; gap: 5px; padding: 11px 12px; border: 1px solid var(--z-line); border-radius: 8px; background: #fff; cursor: pointer; text-align: left; }
@@ -674,18 +674,14 @@
 .dlg-select .caret { margin-left: 9px; color: var(--z-text); }
 .dlg-select select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .dlg-select:focus-within { border-color: var(--z-accent); box-shadow: inset 0 0 0 1px var(--z-accent); }
-/* 来源／位置行：输入框样式的只读框，右侧叠放文字按钮（更换 58×36，距右 8） */
-.dlg-source { position: relative; }
-.dlg-box { height: 32px; padding: 0 76px 0 10px; border: 1px solid var(--z-line); border-radius: 8px; background: #fff; color: var(--z-text); font-size: 12px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dlg-box.two { padding-right: 200px; }
-.dlg-save .dlg-box { padding-right: 104px; } /* 147：右侧为 92 宽的「选择位置／更改」 */
-.dlg-ghost { position: absolute; top: -3px; width: 92px; height: 36px; padding: 0; border: 0; /* 147：选择位置／更改 92×36，宽度不随文案变化 */ border-radius: 8px; background: none; color: var(--z-text); font-size: 14px; font-weight: 500; font-family: inherit; white-space: nowrap; cursor: pointer; }
+/* 来源／位置行：32 高输入框样式容器，右侧内嵌固定宽文字按钮（严格位于边框之内） */
+.dlg-source { display: flex; align-items: center; gap: 4px; height: 32px; padding: 2px 2px 2px 10px; border: 1px solid var(--z-line); border-radius: 8px; background: #fff; }
+.dlg-box { flex: 1; min-width: 0; color: var(--z-text); font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dlg-ghost { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 92px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--z-text); font-size: 14px; font-weight: 500; line-height: 1; font-family: inherit; white-space: nowrap; cursor: pointer; }
 .dlg-ghost:hover:not(:disabled) { background: var(--z-canvas); }
-.dlg-ghost:focus-visible { outline: 2px solid var(--z-accent); outline-offset: -1px; }
+.dlg-ghost:focus-visible { outline: 2px solid var(--z-accent); outline-offset: -2px; }
 .dlg-ghost:disabled { opacity: .45; cursor: default; }
-.dlg-ghost.narrow { width: 58px; } /* 139：选择／更换 58×36 */
-.dlg-ghost.right { right: 8px; }
-.dlg-ghost.left-of-right { right: 104px; }
+.dlg-ghost.narrow { width: 58px; } /* 139：选择／更换 58 宽，不随文案变化 */
 /* 反馈行与说明行 12/18；错误用警示红 */
 .dlg-feedback, .dlg-note { margin: 0; font-size: 12px; line-height: 18px; color: var(--z-muted); overflow-wrap: anywhere; }
 .dlg-feedback.error, .dlg-note.error { color: var(--z-error); }
