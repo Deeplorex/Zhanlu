@@ -72,8 +72,15 @@ def _path_of(fid, key="id") -> tuple[Path, dict]:
 
 # ---------------------------------------------------------------- API：应用
 
+def _output_dir_error(d: Path) -> str | None:
+    if d.exists() and not d.is_dir():
+        return f"默认输出目录无效（不是文件夹）：{d}"
+    return jobs._dir_writable(d)
+
+
 def api_app_info(_q, _b) -> dict:
     s = config.load_settings()
+    out = config.output_settings(s)
     return {
         "name": {"zh": APP_NAME_ZH, "en": APP_NAME_EN},
         "display": config.display_name(s),
@@ -81,12 +88,47 @@ def api_app_info(_q, _b) -> dict:
         "instance": INSTANCE_ID,
         "desktop_input": desktop.enabled,
         "lang": s.get("lang", "auto"),
-        "out_dir": str(config.OUT_DIR),
+        "out_dir": out["effective_dir"],
+        "out_dir_default": out["builtin_dir"],
+        "out_dir_custom": out["dir"],
+        "output_mode": out["mode"],
         "ocr_available": jobs.ocrpdf.available(),
         "ocr_tier": jobs.ocrpdf.active_tier(),
         "ocr_plugin": jobs.ocrpdf.plugin_status(),
         "local_ai": localai.status(),
     }
+
+
+def api_settings_output(_q, body) -> dict:
+    if body is None:
+        out = config.output_settings()
+        return {**out, "dir_error": _output_dir_error(Path(out["effective_dir"]))}
+    s = config.load_settings()
+    out_cfg = dict(s.get("output") or {"mode": "default", "dir": None})
+    if "mode" in body:
+        mode = str(body.get("mode") or "")
+        if mode not in ("default", "source"):
+            raise ApiError(400, "默认保存方式仅支持应用输出目录或与源文件同目录")
+        out_cfg["mode"] = mode
+    if "dir" in body:
+        raw_dir = body.get("dir")
+        if raw_dir is None or not str(raw_dir).strip():
+            out_cfg["dir"] = None
+        else:
+            p = Path(str(raw_dir).strip())
+            if not p.is_absolute():
+                raise ApiError(400, "默认输出目录必须是本机绝对路径")
+            if p.exists() and not p.is_dir():
+                raise ApiError(400, f"所选路径不是文件夹：{p}")
+            err = jobs._dir_writable(p)
+            if err:
+                raise ApiError(400, err)
+            resolved = str(p.resolve())
+            out_cfg["dir"] = None if resolved == str(config.OUT_DIR.resolve()) else resolved
+    s["output"] = out_cfg
+    config.save_settings(s)
+    out = config.output_settings(s)
+    return {"ok": True, **out, "dir_error": _output_dir_error(Path(out["effective_dir"]))}
 
 
 def api_ocr_pack(_q, body) -> dict:
@@ -513,6 +555,8 @@ JSON_ROUTES: dict = {
     ("POST", "/api/ai/local"): api_ai_local,
     ("GET", "/api/ocr-pack"): lambda q, b: api_ocr_pack(q, None),
     ("POST", "/api/ocr-pack"): api_ocr_pack,
+    ("GET", "/api/settings/output"): lambda q, b: api_settings_output(q, None),
+    ("POST", "/api/settings/output"): api_settings_output,
 }
 
 RE_FILE = re.compile(r"^/api/files/([^/]+)/?$")

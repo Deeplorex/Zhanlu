@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppCtx } from "../../app/AppContext";
 import { useJob } from "../../shared/workflow";
+import { useSaveLocation, type SaveMode } from "../../shared/SaveLocationSelect";
 import type { FileEntry } from "../../shared/types";
 import * as P from "./plan";
 import OrganizeModal, { type ModalKind } from "./OrganizeModal";
@@ -77,7 +78,12 @@ export default function PagesGrid({ file, total, sizes }: { file: FileEntry; tot
   const [focusId, setFocusId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
   const [name, setName] = useState(() => loadDraft(file.id)?.name ?? P.defaultName(file.name));
-  const [dir, setDir] = useState<string | null>(() => loadDraft(file.id)?.dir ?? null);
+  const savedDraft = loadDraft(file.id);
+  const save = useSaveLocation(
+    savedDraft && (savedDraft.saveMode !== undefined || savedDraft.dir)
+      ? { mode: savedDraft.saveMode ?? (savedDraft.dir ? "custom" : undefined), customDir: savedDraft.dir }
+      : undefined,
+  );
   const [lastSource, setLastSource] = useState<FileEntry | null>(() => loadDraft(file.id)?.lastSource ?? null);
   const [importSizes, setImportSizes] = useState<Record<string, Array<[number, number]>>>(() => loadDraft(file.id)?.importSizes ?? {});
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -152,9 +158,9 @@ export default function PagesGrid({ file, total, sizes }: { file: FileEntry; tot
   // 另存核对期间才向引擎要预览：预览与执行共用同一套页面计划校验（权限、页号、导入源、保存位置）
   useEffect(() => {
     if (modal !== "save") return;
-    job.setParams({ id: file.id, plan: P.toJobPlan(plan), name: name.trim(), dir: dir || undefined });
+    job.setParams({ id: file.id, plan: P.toJobPlan(plan), name: name.trim(), dir: save.dirParam });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modal, file.id, plan, name, dir]);
+  }, [modal, file.id, plan, name, save.dirParam, save.defaultDir]);
 
   // 预览未通过，而原因可能已在外部解决（源文件恢复、目录恢复可写）：另存核对打开期间每 3 秒重新核对一次
   const previewFailed = !!(job.previewError || (job.preview && !job.preview.ok));
@@ -174,8 +180,13 @@ export default function PagesGrid({ file, total, sizes }: { file: FileEntry; tot
   // 草稿留在仓库里，切到别的标签再回来时恢复；已是原始页序且无可撤销步骤时不保留
   useEffect(() => {
     if (original && !history.length && appliedKey === null) dropDraft(file.id);
-    else saveDraft(file.id, { draft, history, appliedKey, dirty, name, dir, lastSource, importSizes });
-  }, [file.id, draft, history, appliedKey, dirty, name, dir, lastSource, importSizes, original]);
+    else saveDraft(file.id, {
+      draft, history, appliedKey, dirty, name,
+      saveMode: save.touchedRef.current ? save.mode : undefined,
+      dir: save.customDir,
+      lastSource, importSizes,
+    });
+  }, [file.id, draft, history, appliedKey, dirty, name, save.mode, save.customDir, save.touchedRef, lastSource, importSizes, original]);
 
   // 漫游焦点：只有焦点卡片在 Tab 顺序里；尚无焦点卡片时由第一张承担
   const tabStopId = focusId && plan.some((it) => it.id === focusId) ? focusId : plan[0]?.id;
@@ -545,7 +556,10 @@ export default function PagesGrid({ file, total, sizes }: { file: FileEntry; tot
           modal={modal} file={file} plan={plan} sel={sel}
           resolveSize={resolveSize} initialSource={lastSource} onRememberSource={setLastSource}
           onImportSizes={rememberImportSizes}
-          name={name} onName={setName} dir={dir} onDir={setDir} outDir={appInfo?.out_dir ?? null}
+          name={name} onName={setName}
+          saveMode={save.mode} onSaveMode={save.setMode}
+          customDir={save.customDir} onCustomDir={save.setCustomDir}
+          outDir={appInfo?.out_dir ?? null}
           job={job} summary={saveSummary}
           onClose={() => setModal(null)}
           onInsert={insert}

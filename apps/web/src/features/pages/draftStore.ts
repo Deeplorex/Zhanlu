@@ -4,6 +4,7 @@
  * 关闭标签即丢弃；不落盘，退出应用后不保留。
  */
 import type { FileEntry } from "../../shared/types";
+import type { SaveMode } from "../../shared/SaveLocationSelect";
 import type { Change, PageInstance } from "./plan";
 
 export interface Draft {
@@ -21,6 +22,7 @@ export interface SavedDraft {
   /** 当前草稿是否仍有未应用变更（关闭标签保护用） */
   dirty: boolean;
   name: string;
+  saveMode?: SaveMode;
   dir: string | null;
   lastSource: FileEntry | null;
   importSizes: Record<string, Array<[number, number]>>;

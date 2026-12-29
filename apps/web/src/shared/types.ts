@@ -123,6 +123,16 @@ export interface LocalAiStatus {
   pull_targets: string[];
 }
 
+export type OutputDefaultMode = "default" | "source";
+
+export interface OutputSettings {
+  mode: OutputDefaultMode;
+  dir: string | null;
+  effective_dir: string;
+  builtin_dir: string;
+  dir_error?: string | null;
+}
+
 export interface AppInfo {
   desktop_input?: boolean;
   name: { zh: string; en: string };
@@ -130,6 +140,9 @@ export interface AppInfo {
   version: string;
   instance: string;
   out_dir: string;
+  out_dir_default?: string;
+  out_dir_custom?: string | null;
+  output_mode?: OutputDefaultMode;
   ocr_available: boolean;
   ocr_tier?: string | null;
   ocr_plugin?: {

@@ -3,6 +3,7 @@ import type { AppInfo, DocMode, FileEntry, ReaderView, SelectionPayload, TaskKin
 
 export interface AppCtxValue {
   appInfo: AppInfo | null;
+  refreshAppInfo: () => Promise<void>;
   files: FileEntry[];
   refreshFiles: () => Promise<void>;
   engines: any;

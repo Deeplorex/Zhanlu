@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { AppCtx } from "../../app/AppContext";
-import { cancelTask, get, isLocalUrl, jobsRun, post, waitTask } from "../../shared/api";
+import { cancelTask, get, getOutputSettings, isLocalUrl, jobsRun, pickFolder, post, saveOutputSettings, waitTask } from "../../shared/api";
 import SwordProgress from "../../shared/SwordProgress";
-import type { AiConfig, LocalAiStatus, Task } from "../../shared/types";
+import type { AiConfig, LocalAiStatus, OutputDefaultMode, OutputSettings, Task } from "../../shared/types";
 
 type Panel = "model" | "ocr" | "files" | "local" | "remote-list" | "remote-add" | "remote-edit";
 
@@ -16,7 +16,7 @@ const EMPTY_DRAFT = { name: "", protocol: "openai", baseurl: "", model: "", key:
 
 /** 设置（Figma 38/39/50/51）：分类左卡 + 当前状态横幅 + 远程模型的添加/管理两个子页。 */
 export default function Settings() {
-  const { appInfo, toast, refreshEngines, engines } = React.useContext(AppCtx);
+  const { appInfo, refreshAppInfo, toast, refreshEngines, engines } = React.useContext(AppCtx);
   const [localAi, setLocalAi] = useState<LocalAiStatus | null>(null);
   const [configs, setConfigs] = useState<AiConfig[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -36,17 +36,22 @@ export default function Settings() {
   const [ocrInstallTask, setOcrInstallTask] = useState<Task | null>(null);
   const [ocrSwitching, setOcrSwitching] = useState<string | null>(null);
   const [localRefreshing, setLocalRefreshing] = useState(false);
+  const [outputCfg, setOutputCfg] = useState<OutputSettings | null>(null);
+  const [outputSaving, setOutputSaving] = useState(false);
+  const [outputPicking, setOutputPicking] = useState(false);
+  const [outputError, setOutputError] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<"uninstall-ocr" | "uninstall-plugin" | null>(null);
   const [panel, setPanel] = useState<Panel>("model");
   const [protocols, setProtocols] = useState<{ id: string; name: string; hint?: string }[]>([]);
 
   const load = async () => {
     try {
-      const [c, a, l, o] = await Promise.all([
+      const [c, a, l, o, out] = await Promise.all([
         get<{ configs: AiConfig[]; prefer?: "cloud" | "local"; protocols?: { id: string; name: string; hint?: string }[] }>("/api/ai/configs"),
         get<{ active: string | null; effective?: string | null }>("/api/ai/active"),
         get<LocalAiStatus>("/api/ai/local"),
         get<any>("/api/ocr-pack"),
+        getOutputSettings(),
       ]);
       setConfigs(c.configs || []);
       setProtocols(c.protocols || []);
@@ -55,6 +60,8 @@ export default function Settings() {
       setEffectiveId(a.effective || null);
       setLocalAi(l);
       setOcrPack(o);
+      setOutputCfg(out);
+      setOutputError(null);
     } catch { /* ignore */ }
   };
   useEffect(() => { load(); }, []);
@@ -246,6 +253,69 @@ export default function Settings() {
     } catch (e) { toast((e as Error).message, true); }
   };
 
+  const selectOutputMode = async (mode: OutputDefaultMode) => {
+    const current = outputCfg?.mode ?? (appInfo?.output_mode === "source" ? "source" : "default");
+    if (mode === current || outputSaving || outputPicking) return;
+    setOutputSaving(true);
+    setOutputError(null);
+    try {
+      const next = await saveOutputSettings({ mode });
+      setOutputCfg(next);
+      await refreshAppInfo();
+      toast(mode === "source" ? "默认保存方式已设为「与源文件同目录」" : "默认保存方式已设为「应用输出目录」");
+    } catch (e) {
+      const msg = (e as Error).message;
+      setOutputError(msg);
+      toast(`保存失败：${msg}`, true);
+    } finally {
+      setOutputSaving(false);
+    }
+  };
+
+  const pickDefaultOutputDir = async () => {
+    if (outputSaving || outputPicking) return;
+    setOutputPicking(true);
+    setOutputError(null);
+    try {
+      const picked = await pickFolder();
+      if (picked.cancelled || !picked.path) return;
+      const next = await saveOutputSettings({ dir: picked.path });
+      setOutputCfg(next);
+      await refreshAppInfo();
+      toast("默认输出目录已更新");
+    } catch (e) {
+      const msg = (e as Error).message;
+      setOutputError(msg);
+      toast(`无法更新输出目录：${msg}`, true);
+    } finally {
+      setOutputPicking(false);
+    }
+  };
+
+  const resetDefaultOutputDir = async () => {
+    if (outputSaving || outputPicking) return;
+    setOutputSaving(true);
+    setOutputError(null);
+    try {
+      const next = await saveOutputSettings({ dir: null });
+      setOutputCfg(next);
+      await refreshAppInfo();
+      toast("已恢复内置输出目录");
+    } catch (e) {
+      const msg = (e as Error).message;
+      setOutputError(msg);
+      toast(`恢复失败：${msg}`, true);
+    } finally {
+      setOutputSaving(false);
+    }
+  };
+
+  const outputMode: OutputDefaultMode = outputCfg?.mode ?? (appInfo?.output_mode === "source" ? "source" : "default");
+  const effectiveOutDir = outputCfg?.effective_dir || appInfo?.out_dir || "";
+  const builtinOutDir = outputCfg?.builtin_dir || appInfo?.out_dir_default || effectiveOutDir;
+  const isCustomOutDir = !!(outputCfg?.dir || appInfo?.out_dir_custom);
+  const outputDirErr = outputError || outputCfg?.dir_error || null;
+
   const ocrInstalled = !!(ocrPack && Object.values(ocrPack.tiers || {}).some(Boolean));
   const currentConfig = configs.find((c) => c.id === effectiveId);
   const remoteConfigs = configs.filter((c) => !isLocalCfg(c));
@@ -387,11 +457,109 @@ export default function Settings() {
           </section>}
 
           {panel === "files" && <section className="settings-card">
-            <h2>文件与输出</h2>
-            <p className="note">阅读、页面整理、拆分、合并和格式转换都在本机完成，不需要额外安装。</p>
-            {engines && <p className="note">渲染引擎 {engines.libs?.render ? "就绪" : "缺失"} · 表格 {engines.libs?.tables ? "就绪" : "缺失"}</p>}
-            <div className="settings-banner plain">
-              <small>输出目录：{appInfo?.out_dir || "本机数据目录"}；生成文件始终先核对再另存，不静默覆盖。</small>
+            <h2>输出位置</h2>
+            <div className="settings-banner">
+              <strong>
+                <i className={outputDirErr ? "dot warn" : "dot ok"} aria-hidden="true" />
+                {outputMode === "source" ? "默认：与源文件同目录" : "默认：应用输出目录"}
+              </strong>
+              <small title={effectiveOutDir || undefined}>
+                {outputDirErr
+                  ? outputDirErr
+                  : outputMode === "source"
+                    ? `源文件所在目录不可用时需手动改选；当前应用输出目录：${effectiveOutDir || "本机数据目录"}`
+                    : `当前目录：${effectiveOutDir || "本机数据目录"}`}
+              </small>
+            </div>
+
+            <span className="convert-label" id="output-mode-label">默认保存方式</span>
+            <div className="output-modes" role="radiogroup" aria-labelledby="output-mode-label">
+              {([
+                {
+                  id: "default" as const,
+                  title: "应用输出目录",
+                  desc: "统一保存到下方设置的默认输出目录。",
+                },
+                {
+                  id: "source" as const,
+                  title: "与源文件同目录",
+                  desc: "输出到源文件所在目录；合并与多图以列表第一项为准。",
+                },
+              ]).map((opt) => {
+                const activeOpt = outputMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={activeOpt}
+                    tabIndex={activeOpt ? 0 : -1}
+                    disabled={outputSaving || outputPicking}
+                    className={"output-mode-card" + (activeOpt ? " on" : "")}
+                    onClick={() => void selectOutputMode(opt.id)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                      e.preventDefault();
+                      const next: OutputDefaultMode = opt.id === "default" ? "source" : "default";
+                      void selectOutputMode(next);
+                      e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-output-mode="${next}"]`)?.focus();
+                    }}
+                    data-output-mode={opt.id}
+                  >
+                    <span className="output-mode-head">
+                      <span className="output-mode-radio" aria-hidden="true" />
+                      <strong>{opt.title}</strong>
+                    </span>
+                    <small>{opt.desc}</small>
+                    <span className={"output-mode-state" + (activeOpt ? " ok" : "")}>
+                      {activeOpt ? "当前默认" : "设为默认"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="note">对新打开的转换、合并、拆分、页面整理和离线 OCR 生效；单次任务中仍可临时切换。</p>
+
+            <div className="settings-divider" />
+            <span className="convert-label">应用输出目录</span>
+            <div className="output-dir-row">
+              <input
+                className="input output-dir-input"
+                type="text"
+                readOnly
+                value={effectiveOutDir || "本机数据目录"}
+                title={effectiveOutDir || undefined}
+                aria-label="当前应用输出目录"
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <div className="output-dir-actions">
+                {isCustomOutDir && (
+                  <button type="button" className="btn ghost" disabled={outputSaving || outputPicking}
+                          onClick={() => void resetDefaultOutputDir()}>
+                    恢复默认
+                  </button>
+                )}
+                <button type="button" className="btn" disabled={outputSaving || outputPicking}
+                        onClick={() => void pickDefaultOutputDir()}>
+                  {outputPicking ? "选择中…" : "更改目录"}
+                </button>
+              </div>
+            </div>
+            {outputDirErr && <p className="wf-error" role="alert" style={{ marginTop: 6 }}>{outputDirErr}</p>}
+            <p className="note">
+              {isCustomOutDir && builtinOutDir ? `内置目录：${builtinOutDir}。` : ""}
+              生成文件始终先核对再另存，重名自动编号且不覆盖已有文件。
+            </p>
+
+            <div className="settings-divider" />
+            <div className="settings-row">
+              <div>
+                <h3>本机处理引擎</h3>
+                <p className="settings-state">
+                  阅读、页面整理、拆分、合并与转换均在本机完成
+                  {engines ? ` · 渲染引擎 ${engines.libs?.render ? "就绪" : "缺失"} · 表格 ${engines.libs?.tables ? "就绪" : "缺失"}` : ""}
+                </p>
+              </div>
             </div>
           </section>}
 

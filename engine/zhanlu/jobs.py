@@ -49,7 +49,7 @@ def _resolve_dir(dir_opt, sources: list[dict] | None = None) -> Path:
         if not p.is_absolute():
             raise pdfops.OpError("保存位置必须是本机绝对路径")
         return p
-    return config.OUT_DIR
+    return config.default_out_dir()
 
 
 def _dir_writable(d: Path) -> str | None:
@@ -681,7 +681,7 @@ def preview_ocr(params: dict) -> dict:
             return {
                 "ok": False,
                 "error": "此文档全部页面已有文字层，可直接搜索与复制，无需 OCR。",
-                "outputs": [], "warnings": [], "dir": str(_resolve_dir(params.get("dir"))),
+                "outputs": [], "warnings": [], "dir": str(_resolve_dir(params.get("dir"), sources=[entry])),
                 "conflicts": [], "textless": 0, "total": total,
                 "summary": "无需 OCR · 已有文字层",
             }
@@ -689,7 +689,8 @@ def preview_ocr(params: dict) -> dict:
         params.get("dir"),
         [{"name": name, "pages": len(targets),
           "note": f"保留原图的可搜索副本；{note}"}],
-        f"1 个可搜索 PDF · 处理 {len(targets)}/{total} 页 · {note}")
+        f"1 个可搜索 PDF · 处理 {len(targets)}/{total} 页 · {note}",
+        sources=[entry])
 
 
 def run_ocr(params: dict, ctx) -> dict:
@@ -698,7 +699,7 @@ def run_ocr(params: dict, ctx) -> dict:
     name = _safe_name(str(params.get("name") or Path(entry["name"]).stem + "-可搜索.pdf"))
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
-    d = _resolve_dir(params.get("dir"))
+    d = _resolve_dir(params.get("dir"), sources=[entry])
     _require_writable(d)
     dpi = int(params.get("dpi") or 200)
 

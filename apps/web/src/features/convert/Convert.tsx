@@ -4,7 +4,7 @@ import { fmtSize, openPath, rawUrl, uploadFiles } from "../../shared/api";
 import { pickPdfsNative } from "../../shared/nativeOpen";
 import { useNativeDrop } from "../../shared/nativeDrag";
 import { useJob } from "../../shared/workflow";
-import SaveLocationSelect, { type SaveMode } from "../../shared/SaveLocationSelect";
+import SaveLocationSelect, { resolvedSaveHint, useSaveLocation } from "../../shared/SaveLocationSelect";
 import type { FileEntry } from "../../shared/types";
 import DropZone from "../../shared/components/DropZone";
 import SwordProgress, { swordPct } from "../../shared/SwordProgress";
@@ -40,13 +40,11 @@ export default function Convert() {
   const [pages, setPages] = useState("");
   const [dpi, setDpi] = useState(150);
   const [prefix, setPrefix] = useState("");
-  const [pdfDir, setPdfDir] = useState<string | null>(null);
-  const [pdfSaveMode, setPdfSaveMode] = useState<SaveMode>("default");
+  const pdfSave = useSaveLocation();
 
   const [images, setImages] = useState<FileEntry[]>([]);
   const [outName, setOutName] = useState("图片合集.pdf");
-  const [imgDir, setImgDir] = useState<string | null>(null);
-  const [imgSaveMode, setImgSaveMode] = useState<SaveMode>("default");
+  const imgSave = useSaveLocation();
   const [dragged, setDragged] = useState<number | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const imageDropRef = useRef<HTMLElement>(null);
@@ -58,8 +56,15 @@ export default function Convert() {
     pdfJob.reset();
     setTarget(next);
   };
-  const pdfDirParam = pdfSaveMode === "source" ? "@source" : pdfSaveMode === "custom" ? pdfDir || undefined : undefined;
-  const imgDirParam = imgSaveMode === "source" ? "@source" : imgSaveMode === "custom" ? imgDir || undefined : undefined;
+  const pdfDirParam = pdfSave.dirParam;
+  const imgDirParam = imgSave.dirParam;
+  const activeSave = imageMode ? imgSave : pdfSave;
+  const activeSaveHint = resolvedSaveHint(
+    activeSave.mode,
+    activeSave.customDir,
+    imageMode ? images[0]?.source_dir : pdfFile?.source_dir,
+    activeSave.defaultDir,
+  );
 
   useNativeDrop(imageDropRef, (result) => {
     if (busy) return;
@@ -92,14 +97,14 @@ export default function Convert() {
     if (!pdfFile || imageMode) return;
     pdfJob.setParams({ id: pdfFile.id, target, pages: pages.trim() || undefined, dpi, prefix, dir: pdfDirParam });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pdfFile?.id, target, pages, dpi, prefix, pdfDirParam]);
+  }, [pdfFile?.id, target, pages, dpi, prefix, pdfDirParam, pdfSave.defaultDir]);
 
   // 图片 → PDF 参数 → 预览
   useEffect(() => {
     if (!images.length) return;
     imgJob.setParams({ ids: images.map((f) => f.id), name: outName, dir: imgDirParam });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [images, outName, imgDirParam]);
+  }, [images, outName, imgDirParam, imgSave.defaultDir]);
 
   const added = (entries: FileEntry[]) => {
     const pdfs = entries.filter((f) => f.kind === "pdf");
@@ -323,10 +328,10 @@ export default function Convert() {
                 </>
               )}
               <div className="field"><span>保存位置</span>
-                <SaveLocationSelect mode={imageMode ? imgSaveMode : pdfSaveMode} customDir={imageMode ? imgDir : pdfDir}
-                                    onMode={imageMode ? setImgSaveMode : setPdfSaveMode} onCustomDir={imageMode ? setImgDir : setPdfDir} />
-                {(imageMode ? imgSaveMode : pdfSaveMode) === "source" && (imageMode ? images[0]?.source_dir : pdfFile?.source_dir) && (
-                  <p className="save-dir-hint">{imageMode ? images[0]?.source_dir : pdfFile?.source_dir}</p>
+                <SaveLocationSelect mode={activeSave.mode} customDir={activeSave.customDir}
+                                    onMode={activeSave.setMode} onCustomDir={activeSave.setCustomDir} />
+                {activeSaveHint && (
+                  <p className="save-dir-hint" title={activeSaveHint}>{activeSaveHint}</p>
                 )}
               </div>
               {preview?.outputs?.length ? <p className="convert-preview">输出预览：{preview.outputs[0].name}{preview.outputs.length > 1 ? ` 至 ${preview.outputs[preview.outputs.length - 1].name} · 共 ${preview.outputs.length} 个` : ""} · {preview.dir}</p> : null}

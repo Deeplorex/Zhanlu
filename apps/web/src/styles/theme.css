@@ -653,6 +653,7 @@
 .dlg-title { margin: 0; font-size: 18px; line-height: 28px; font-weight: 700; color: var(--z-ink); }
 .dlg-context { margin: 7px 0 0; font-size: 12px; line-height: 18px; color: var(--z-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dlg-save .dlg-context { white-space: normal; }
+.dlg.dlg-save { overflow: visible; }
 .dlg-form { display: block; }
 .dlg-divider { height: 1px; background: var(--z-line); }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 11px; } /* 画板中按钮行距分隔线顶边 12（线高 1） */
@@ -1108,6 +1109,23 @@
 .ocr-tier-state.ok { color: var(--ok); }
 .ocr-tier-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }
 .ocr-tier-foot .ocr-tier-state { margin-top: 0; align-self: center; }
+.output-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 2px; }
+.output-mode-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 6px; border: 1px solid var(--z-line); border-radius: 10px; padding: 16px; min-height: 118px; background: #fff; cursor: pointer; font-family: inherit; transition: border-color .15s, background .15s; }
+.output-mode-card:hover:not(:disabled) { border-color: var(--z-accent); }
+.output-mode-card:focus-visible { outline: 2px solid var(--z-accent); outline-offset: -1px; }
+.output-mode-card.on { border-color: var(--z-accent); background: var(--z-accent-soft); }
+.output-mode-card:disabled { opacity: .6; cursor: default; }
+.output-mode-head { display: flex; align-items: center; gap: 8px; }
+.output-mode-radio { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--z-muted); box-sizing: border-box; flex: none; }
+.output-mode-card.on .output-mode-radio { border-color: var(--z-accent); background: var(--z-accent); box-shadow: inset 0 0 0 3px var(--z-accent-soft); }
+.output-mode-card strong { font-size: 14.5px; font-weight: 600; color: var(--z-ink); }
+.output-mode-card small { color: var(--z-muted); font-size: 12px; line-height: 1.55; }
+.output-mode-state { margin-top: auto; padding-top: 6px; color: var(--z-muted); font-size: 12px; }
+.output-mode-state.ok { color: var(--z-accent); font-weight: 600; }
+.output-dir-row { display: flex; align-items: center; gap: 10px; }
+.output-dir-input { flex: 1; min-width: 0; height: 36px; background: var(--z-canvas); color: var(--z-text); }
+.output-dir-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.output-modes + .note, .output-dir-row + .note { margin-top: 6px; }
 .pack-install { background: var(--panel-2); border: 1px dashed var(--line-hi); border-radius: 9px; padding: 12px 14px; font-size: 12.5px; display: flex; flex-direction: column; gap: 8px; }
 .cfg-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .cfg-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--z-line); border-radius: 9px; padding: 10px 12px; }
@@ -1171,6 +1189,10 @@
   .fmt-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .split-preview-row { grid-template-columns: 1fr; gap: 12px; } /* 134：840 下预览卡纵向排列 */
   .ocr-tiers { grid-template-columns: 1fr; }
+  .output-modes { grid-template-columns: 1fr; }
+  .output-dir-row { flex-direction: column; align-items: stretch; }
+  .output-dir-input { flex: none; width: 100%; }
+  .output-dir-actions { justify-content: flex-end; }
   .cfg-form { grid-template-columns: 1fr; }
   /* AI 浮层与气泡（64/66）：右边距 16；转换面板展开时移到面板左侧 16 */
   .ai-chat { right: 16px; }

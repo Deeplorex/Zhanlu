@@ -1,4 +1,4 @@
-import type { AiConfig, AppInfo, FileEntry, JobPreview, Task } from "./types";
+import type { AiConfig, AppInfo, FileEntry, JobPreview, OutputDefaultMode, OutputSettings, Task } from "./types";
 
 async function handle(resp: Response): Promise<any> {
   if (!resp.ok) {
@@ -133,6 +133,16 @@ export function openPath(payload: { id: string }): Promise<{ ok: boolean }> {
 
 export function getAppInfo(): Promise<AppInfo> {
   return get("/api/app-info");
+}
+
+export function getOutputSettings(): Promise<OutputSettings> {
+  return get("/api/settings/output");
+}
+
+export function saveOutputSettings(
+  payload: { mode?: OutputDefaultMode; dir?: string | null },
+): Promise<OutputSettings & { ok: boolean }> {
+  return post("/api/settings/output", payload);
 }
 
 export function getAiConfigs(): Promise<{ configs: AiConfig[] }> {

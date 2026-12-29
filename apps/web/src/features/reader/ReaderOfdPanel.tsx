@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { openPath } from "../../shared/api";
-import SaveLocationSelect, { type SaveMode } from "../../shared/SaveLocationSelect";
+import SaveLocationSelect, { resolvedSaveHint, useSaveLocation } from "../../shared/SaveLocationSelect";
 import { useJob } from "../../shared/workflow";
 import SwordProgress, { swordRunningText } from "../../shared/SwordProgress";
 import type { FileEntry } from "../../shared/types";
@@ -15,14 +15,14 @@ export default function ReaderOfdPanel({ file, refreshFiles }: {
   const { openFile, toast } = React.useContext(AppCtx);
   const job = useJob("convert_ofd");
   const [name, setName] = useState(() => file.name.replace(/\.ofd$/i, "") + "-转换");
-  const [saveMode, setSaveMode] = useState<SaveMode>("default");
-  const [customDir, setCustomDir] = useState<string | null>(null);
-  const dirParam = saveMode === "source" ? "@source" : saveMode === "custom" && customDir ? customDir : undefined;
+  const save = useSaveLocation();
+  const dirParam = save.dirParam;
+  const saveHint = resolvedSaveHint(save.mode, save.customDir, file.source_dir, save.defaultDir);
 
   useEffect(() => {
     job.setParams({ id: file.id, name, dir: dirParam });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file.id, name, dirParam]);
+  }, [file.id, name, dirParam, save.defaultDir]);
 
   const run = async () => {
     const done = await job.run();
@@ -82,9 +82,9 @@ export default function ReaderOfdPanel({ file, refreshFiles }: {
 
             <div className="cfield">
               <span className="convert-label">保存位置</span>
-              <SaveLocationSelect mode={saveMode} customDir={customDir} onMode={setSaveMode} onCustomDir={setCustomDir} />
-              {saveMode === "source" && file.source_dir && (
-                <p className="save-dir-hint" title={file.source_dir}>{file.source_dir}</p>
+              <SaveLocationSelect mode={save.mode} customDir={save.customDir} onMode={save.setMode} onCustomDir={save.setCustomDir} />
+              {saveHint && (
+                <p className="save-dir-hint" title={saveHint}>{saveHint}</p>
               )}
             </div>
 

@@ -1465,6 +1465,118 @@ class TestServerApi(unittest.TestCase):
         self.assertEqual((dir_a / "承诺书-01-p001-p002.pdf").read_bytes(), self.pdf_bytes)
         self.assertEqual(len(PdfReader(str(dir_a / "承诺书.pdf")).pages), 4)
 
+    def test_output_settings_api_and_resolution(self):
+        """设置页输出位置：默认方式与默认输出目录持久化、校验、重置，并驱动任务与 OCR 目录解析。"""
+        from zhanlu import config, jobs
+
+        def reset_output():
+            s = config.load_settings()
+            s["output"] = {"mode": "default", "dir": None}
+            config.save_settings(s)
+
+        src_dir = TMP / "输出设置源目录"
+        custom_dir = TMP / "自定义输出目录"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        custom_dir.mkdir(parents=True, exist_ok=True)
+        not_a_dir = TMP / "输出设置占位文件.txt"
+        not_a_dir.write_text("file", encoding="utf-8")
+
+        entries = self._register_local([
+            make_pdf(src_dir / "文档甲.pdf", 2, text=True),
+            make_pdf(src_dir / "文档乙.pdf", 2, text=True),
+        ])
+        fid, fid2 = entries[0]["id"], entries[1]["id"]
+
+        try:
+            reset_output()
+            out0 = self._get("/api/settings/output")
+            info0 = self._get("/api/app-info")
+            self.assertEqual(out0["mode"], "default")
+            self.assertIsNone(out0["dir"])
+            self.assertEqual(out0["effective_dir"], str(config.OUT_DIR))
+            self.assertEqual(out0["builtin_dir"], str(config.OUT_DIR))
+            self.assertEqual(info0["out_dir"], str(config.OUT_DIR))
+            self.assertEqual(info0["output_mode"], "default")
+            self.assertIsNone(info0["out_dir_custom"])
+
+            # 切换默认方式为与源文件同目录
+            saved_mode = self._post("/api/settings/output", {"mode": "source"})
+            self.assertTrue(saved_mode["ok"])
+            self.assertEqual(saved_mode["mode"], "source")
+            self.assertEqual(config.load_settings()["output"]["mode"], "source")
+            self.assertEqual(self._get("/api/app-info")["output_mode"], "source")
+
+            # 非法方式被拒绝，原配置不变
+            with self.assertRaises(urllib.error.HTTPError) as err_mode:
+                self._post("/api/settings/output", {"mode": "invalid"})
+            self.assertEqual(err_mode.exception.code, 400)
+            err_mode.exception.close()
+            self.assertEqual(config.load_settings()["output"]["mode"], "source")
+
+            # 设置自定义默认输出目录
+            saved_dir = self._post("/api/settings/output", {"dir": str(custom_dir)})
+            self.assertTrue(saved_dir["ok"])
+            self.assertEqual(saved_dir["dir"], str(custom_dir.resolve()))
+            self.assertEqual(saved_dir["effective_dir"], str(custom_dir.resolve()))
+            info_custom = self._get("/api/app-info")
+            self.assertEqual(info_custom["out_dir"], str(custom_dir.resolve()))
+            self.assertEqual(info_custom["out_dir_custom"], str(custom_dir.resolve()))
+            self.assertEqual(info_custom["out_dir_default"], str(config.OUT_DIR))
+
+            # 未传 dir 的任务预览与执行均落到自定义默认目录
+            for kind, params in (
+                ("split", {"id": fid, "mode": "boundary", "boundary": 1, "stem": "S"}),
+                ("merge", {"items": [{"id": fid}, {"id": fid2}], "name": "M.pdf"}),
+                ("organize", {"id": fid, "plan": [{"page": 1, "rotate": 0}], "name": "O.pdf"}),
+            ):
+                prev = self._post("/api/jobs/preview", {"kind": kind, "params": params})
+                self.assertTrue(prev["ok"], f"{kind}: {prev}")
+                self.assertEqual(prev["dir"], str(custom_dir.resolve()))
+
+            conv = self._post("/api/jobs/run", {
+                "kind": "convert_pdf",
+                "params": {"id": fid, "target": "txt", "prefix": "默认目录测试"},
+            })
+            t = self._wait_task(conv["id"])
+            self.assertEqual(t["status"], "done", str(t.get("error")))
+            self.assertTrue((custom_dir / "默认目录测试.txt").exists())
+            self.assertFalse((config.OUT_DIR / "默认目录测试.txt").exists())
+
+            # 非法目录（相对路径 / 文件 / 不可写）返回 400 且保留原有自定义目录
+            for bad_dir in ("relative/dir", str(not_a_dir)):
+                with self.assertRaises(urllib.error.HTTPError) as err_dir:
+                    self._post("/api/settings/output", {"dir": bad_dir})
+                self.assertEqual(err_dir.exception.code, 400)
+                err_dir.exception.close()
+                self.assertEqual(config.output_settings()["dir"], str(custom_dir.resolve()))
+
+            with patch.object(jobs, "_dir_writable", return_value="目录不可写：模拟"):
+                with self.assertRaises(urllib.error.HTTPError) as err_ro:
+                    self._post("/api/settings/output", {"dir": str(TMP / "只读目录")})
+                self.assertEqual(err_ro.exception.code, 400)
+                err_ro.exception.close()
+            self.assertEqual(config.output_settings()["dir"], str(custom_dir.resolve()))
+
+            # OCR 支持 @source 并解析为真实源目录
+            p_entry = jobs.store.get(fid)
+            self.assertEqual(jobs._resolve_dir("@source", sources=[p_entry]), src_dir.resolve())
+            ocr_prev = self._post("/api/jobs/preview", {
+                "kind": "ocr",
+                "params": {"id": fid, "name": "ocr-test.pdf", "dir": "@source"},
+            })
+            self.assertEqual(ocr_prev["dir"], str(src_dir.resolve()))
+
+            # 恢复内置目录（None 与等于内置目录两种途径）
+            reset_dir = self._post("/api/settings/output", {"dir": None})
+            self.assertIsNone(reset_dir["dir"])
+            self.assertEqual(reset_dir["effective_dir"], str(config.OUT_DIR))
+            self._post("/api/settings/output", {"dir": str(custom_dir)})
+            same_builtin = self._post("/api/settings/output", {"dir": str(config.OUT_DIR)})
+            self.assertIsNone(same_builtin["dir"])
+            self.assertEqual(same_builtin["effective_dir"], str(config.OUT_DIR))
+        finally:
+            reset_output()
+
     def test_register_picked_reuses_entry_and_rejects_non_pdf(self):
         """原生对话框选择的路径按可信通道登记：真实 source_dir、重复选择复用、非 PDF 拒绝。"""
         from zhanlu import server as srv

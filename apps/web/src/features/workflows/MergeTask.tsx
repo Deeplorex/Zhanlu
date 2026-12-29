@@ -5,7 +5,7 @@ import { openPath, uploadFiles } from "../../shared/api";
 import { pickPdfsNative } from "../../shared/nativeOpen";
 import { useNativeDrop } from "../../shared/nativeDrag";
 import { useJob } from "../../shared/workflow";
-import SaveLocationSelect, { type SaveMode } from "../../shared/SaveLocationSelect";
+import SaveLocationSelect, { resolvedSaveHint, useSaveLocation } from "../../shared/SaveLocationSelect";
 import type { FileEntry } from "../../shared/types";
 import MergePaperFields from "./MergePaperFields";
 import { defaultPaper, mergePaperParams } from "./mergePaper";
@@ -33,9 +33,9 @@ export default function MergeTask() {
   const [name, setName] = useState("资料汇编.pdf");
   const [paper, setPaper] = useState(defaultPaper);
   const paperParams = React.useMemo(() => mergePaperParams(paper), [paper]);
-  const [dir, setDir] = useState<string | null>(null);
-  const [saveMode, setSaveMode] = useState<SaveMode>("default");
-  const dirParam = saveMode === "source" ? "@source" : saveMode === "custom" ? dir || undefined : undefined;
+  const save = useSaveLocation();
+  const dirParam = save.dirParam;
+  const saveHint = resolvedSaveHint(save.mode, save.customDir, items[0]?.file.source_dir, save.defaultDir);
   const [dragged, setDragged] = useState<number | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -66,7 +66,7 @@ export default function MergeTask() {
     };
     job.setParams(params);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, name, dirParam, paperParams]);
+  }, [items, name, dirParam, paperParams, save.defaultDir]);
 
   const pageCount = job.preview?.outputs?.[0]?.pages;
   useEffect(() => {
@@ -199,8 +199,8 @@ export default function MergeTask() {
                 <input className="input" value={name} onChange={(e) => setName(e.target.value)} aria-label="输出文件名" />
               </label>
               <div className="field"><span>保存位置</span>
-                <SaveLocationSelect mode={saveMode} customDir={dir} onMode={setSaveMode} onCustomDir={setDir} />
-                {saveMode === "source" && items[0]?.file.source_dir && <p className="save-dir-hint" title={items[0].file.source_dir}>{items[0].file.source_dir}</p>}
+                <SaveLocationSelect mode={save.mode} customDir={save.customDir} onMode={save.setMode} onCustomDir={save.setCustomDir} />
+                {saveHint && <p className="save-dir-hint" title={saveHint}>{saveHint}</p>}
               </div>
               <p className="convert-preview">{job.preview?.outputs?.[0] && <>输出预览：{job.preview.outputs[0].name} · {job.preview.dir}</>}</p>
               <div className="merge-divider" />

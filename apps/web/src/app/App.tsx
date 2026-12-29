@@ -151,6 +151,10 @@ export default function App() {
     try { setEngines(await get("/api/engines")); } catch { /* ignore */ }
   }, []);
 
+  const refreshAppInfo = useCallback(async () => {
+    try { setAppInfo(await getAppInfo()); } catch { /* ignore */ }
+  }, []);
+
   useEffect(() => {
     let active = true;
     let retry: number | undefined;
@@ -356,7 +360,7 @@ export default function App() {
   const consumeReaderJump = useCallback(() => setReaderJump(null), []);
 
   const ctx = {
-    appInfo, files, refreshFiles, engines, refreshEngines,
+    appInfo, refreshAppInfo, files, refreshFiles, engines, refreshEngines,
     current, setCurrent, openFile, tabs, closeTab, closeWorkTabs,
     taskSeed: activeTaskTab?.seed || null, startTask, setTaskTabTitle, taskTabs,
     activeTaskTabId: hashState.taskId, taskTabId: null, switchTaskTab, closeTaskTab,

@@ -705,7 +705,13 @@ export default function Reader() {
     setOcrTask({ id: "", status: "submitting", progress: 0 });
     try {
       const suffix = (doc?.numPages || info?.pages || 0) > 1 ? `-p${pageNum}` : "";
-      const started = await jobsRun("ocr", { id: file.id, pages: String(pageNum), name: file.name.replace(/\.pdf$/i, "") + suffix + "-可搜索.pdf" });
+      const ocrDir = appInfo?.output_mode === "source" && file.source_dir ? "@source" : undefined;
+      const started = await jobsRun("ocr", {
+        id: file.id,
+        pages: String(pageNum),
+        name: file.name.replace(/\.pdf$/i, "") + suffix + "-可搜索.pdf",
+        ...(ocrDir ? { dir: ocrDir } : {}),
+      });
       setOcrTask({ id: started.id, status: "running", progress: 0 });
       const done = await waitTask(started.id, { onTick: (t) => setOcrTask({ id: t.id, status: t.status, progress: t.progress, progressKnown: t.progressKnown, error: t.error }) });
       setOcrTask({ id: done.id, status: "done", progress: 1 });

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AppCtx } from "../../app/AppContext";
 import { get, openPath } from "../../shared/api";
 import { useJob } from "../../shared/workflow";
-import SaveLocationSelect, { type SaveMode } from "../../shared/SaveLocationSelect";
+import SaveLocationSelect, { resolvedSaveHint, useSaveLocation } from "../../shared/SaveLocationSelect";
 import type { FileEntry, FileInfo } from "../../shared/types";
 import DropZone from "../../shared/components/DropZone";
 import SwordProgress, { swordPct } from "../../shared/SwordProgress";
@@ -33,9 +33,9 @@ export default function SplitTask() {
   const [every, setEvery] = useState("4");
   const [ranges, setRanges] = useState("");
   const [stem, setStem] = useState("");
-  const [dir, setDir] = useState<string | null>(null);
-  const [saveMode, setSaveMode] = useState<SaveMode>("default");
-  const dirParam = saveMode === "source" ? "@source" : saveMode === "custom" ? dir || undefined : undefined;
+  const save = useSaveLocation();
+  const dirParam = save.dirParam;
+  const saveHint = resolvedSaveHint(save.mode, save.customDir, file?.source_dir, save.defaultDir);
 
   useEffect(() => {
     if (taskSeed?.kind === "split" && taskSeed.files[0]) {
@@ -64,7 +64,7 @@ export default function SplitTask() {
     if (dirParam) params.dir = dirParam;
     job.setParams(params);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file?.id, mode, boundary, every, ranges, stem, dirParam]);
+  }, [file?.id, mode, boundary, every, ranges, stem, dirParam, save.defaultDir]);
 
   const outCount = job.preview?.outputs?.length || 0;
   useEffect(() => {
@@ -230,10 +230,10 @@ export default function SplitTask() {
               {job.preview?.warnings?.map((w, i) => <p key={i} className="wf-warn">⚠ {w}</p>)}
 
               <div className="field"><span>保存位置</span>
-                <SaveLocationSelect mode={saveMode} customDir={dir} onMode={setSaveMode} onCustomDir={setDir} />
-                {saveMode === "source" && file?.source_dir && <p className="save-dir-hint" title={file.source_dir}>{file.source_dir}</p>}
+                <SaveLocationSelect mode={save.mode} customDir={save.customDir} onMode={save.setMode} onCustomDir={save.setCustomDir} />
+                {saveHint && <p className="save-dir-hint" title={saveHint}>{saveHint}</p>}
               </div>
-              <p className="task-card-note">{saveMode === "source"
+              <p className="task-card-note">{save.mode === "source"
                 ? "与源文件同目录保存；同名文件自动追加编号，不会覆盖已有文件。"
                 : "同名文件自动追加编号，不会覆盖已有文件。"}</p>
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AppCtx } from "../../app/AppContext";
 import { openPath } from "../../shared/api";
-import SaveLocationSelect, { type SaveMode } from "../../shared/SaveLocationSelect";
+import SaveLocationSelect, { resolvedSaveHint, useSaveLocation } from "../../shared/SaveLocationSelect";
 import { useJob } from "../../shared/workflow";
 import SwordProgress, { swordRunningText } from "../../shared/SwordProgress";
 import type { FileEntry } from "../../shared/types";
@@ -39,15 +39,15 @@ export default function ReaderConvertPanel({ file, target, onTargetChange, refre
   const [range, setRange] = useState<"all" | "current" | "custom">("all");
   const [pages, setPages] = useState("");
   const [prefix, setPrefix] = useState(() => file.name.replace(/\.pdf$/i, ""));
-  const [saveMode, setSaveMode] = useState<SaveMode>("default");
-  const [customDir, setCustomDir] = useState<string | null>(null);
+  const save = useSaveLocation();
   const [dpi, setDpi] = useState<number>(() => readerView[file.id]?.convertDpi || 150);
   const submittedFor = useRef<ReaderConvertTarget | null>(null);
 
   const isImage = target === "png" || target === "jpg";
   const withDpi = isImage;
   const effPages = range === "all" ? undefined : range === "current" ? String(pageNum) : pages.trim();
-  const dirParam = saveMode === "source" ? "@source" : saveMode === "custom" && customDir ? customDir : undefined;
+  const dirParam = save.dirParam;
+  const saveHint = resolvedSaveHint(save.mode, save.customDir, file.source_dir, save.defaultDir);
   // 目标一致地驱动预览与请求：文字转换不携带图片专用参数
   const params = withDpi
     ? { id: file.id, target, pages: effPages, dpi, prefix, dir: dirParam }
@@ -63,7 +63,7 @@ export default function ReaderConvertPanel({ file, target, onTargetChange, refre
     }
     job.setParams(params);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file.id, target, effPages, dpi, prefix, dirParam]);
+  }, [file.id, target, effPages, dpi, prefix, dirParam, save.defaultDir]);
 
   // DPI 偏好跟随当前文档记忆
   useEffect(() => { saveReaderView(file.id, { convertDpi: dpi }); }, [file.id, dpi, saveReaderView]);
@@ -187,9 +187,9 @@ export default function ReaderConvertPanel({ file, target, onTargetChange, refre
 
             <div className="cfield">
               <span className="convert-label">保存位置</span>
-              <SaveLocationSelect mode={saveMode} customDir={customDir} onMode={setSaveMode} onCustomDir={setCustomDir} />
-              {saveMode === "source" && file.source_dir && (
-                <p className="save-dir-hint" title={file.source_dir}>{file.source_dir}</p>
+              <SaveLocationSelect mode={save.mode} customDir={save.customDir} onMode={save.setMode} onCustomDir={save.setCustomDir} />
+              {saveHint && (
+                <p className="save-dir-hint" title={saveHint}>{saveHint}</p>
               )}
             </div>
 

@@ -1,8 +1,53 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppCtx } from "../app/AppContext";
 import { pickFolder } from "./api";
 
 export type SaveMode = "default" | "source" | "custom";
+
+/** 保存位置状态：未手动改过时跟随设置中的默认保存方式；一旦手动修改，保留当前选择。 */
+export function useSaveLocation(initial?: { mode?: SaveMode; customDir?: string | null }) {
+  const { appInfo } = React.useContext(AppCtx);
+  const defaultMode: SaveMode = appInfo?.output_mode === "source" ? "source" : "default";
+  const touchedRef = useRef(initial?.mode !== undefined || !!initial?.customDir);
+  const [mode, setModeState] = useState<SaveMode>(() => initial?.mode ?? defaultMode);
+  const [customDir, setCustomDirState] = useState<string | null>(() => initial?.customDir ?? null);
+
+  useEffect(() => {
+    if (!touchedRef.current) setModeState(defaultMode);
+  }, [defaultMode]);
+
+  const setMode = useCallback((m: SaveMode) => {
+    touchedRef.current = true;
+    setModeState(m);
+  }, []);
+
+  const setCustomDir = useCallback((dir: string | null) => {
+    touchedRef.current = true;
+    setCustomDirState(dir);
+  }, []);
+
+  const dirParam = mode === "source" ? "@source" : mode === "custom" && customDir ? customDir : undefined;
+  return {
+    mode,
+    customDir,
+    setMode,
+    setCustomDir,
+    dirParam,
+    defaultDir: appInfo?.out_dir ?? null,
+    touchedRef,
+  };
+}
+
+export function resolvedSaveHint(
+  mode: SaveMode,
+  customDir: string | null,
+  sourceDir?: string | null,
+  defaultDir?: string | null,
+): string | null {
+  if (mode === "source") return sourceDir || null;
+  if (mode === "custom") return customDir || null;
+  return defaultDir || null;
+}
 
 /** 06 改版 109：保存位置选择框。展开顺序＝应用输出目录 → 与源文件同目录 → 选择其他位置…；
  * 方向键选择、Enter／空格确认、Esc 关闭并返回选择框；系统目录选择取消时保留此前选择。 */

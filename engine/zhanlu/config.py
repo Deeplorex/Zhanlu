@@ -34,6 +34,7 @@ DEFAULT_SETTINGS = {
     "ai": {"configs": [], "active": None},
     "ocr": {"engine": "rapid"},
     "localai": {"auto_start": True, "default_model": None},
+    "output": {"mode": "default", "dir": None},
 }
 
 
@@ -83,7 +84,36 @@ def load_settings() -> dict:
     merged["ai"] = data.get("ai") or DEFAULT_SETTINGS["ai"]
     merged["ocr"] = data.get("ocr") or DEFAULT_SETTINGS["ocr"]
     merged["localai"] = data.get("localai") or DEFAULT_SETTINGS["localai"]
+    raw_out = data.get("output")
+    out_cfg = dict(DEFAULT_SETTINGS["output"])
+    if isinstance(raw_out, dict):
+        if raw_out.get("mode") in ("default", "source"):
+            out_cfg["mode"] = raw_out["mode"]
+        raw_dir = raw_out.get("dir")
+        out_cfg["dir"] = raw_dir.strip() if isinstance(raw_dir, str) and raw_dir.strip() else None
+    merged["output"] = out_cfg
     return merged
+
+
+def output_settings(settings: dict | None = None) -> dict:
+    """返回归一化后的输出配置。"""
+    s = settings if settings is not None else load_settings()
+    out = s.get("output") or {}
+    mode = out.get("mode") if out.get("mode") in ("default", "source") else "default"
+    custom = out.get("dir")
+    custom_str = custom.strip() if isinstance(custom, str) and custom.strip() else None
+    effective = Path(custom_str) if custom_str else OUT_DIR
+    return {
+        "mode": mode,
+        "dir": custom_str,
+        "effective_dir": str(effective),
+        "builtin_dir": str(OUT_DIR),
+    }
+
+
+def default_out_dir(settings: dict | None = None) -> Path:
+    """当前生效的应用默认输出目录（用户已自定义则返回自定义目录，否则返回内置 OUT_DIR）。"""
+    return Path(output_settings(settings)["effective_dir"])
 
 
 def save_settings(settings: dict) -> None:

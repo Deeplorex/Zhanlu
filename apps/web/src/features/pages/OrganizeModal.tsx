@@ -1,9 +1,9 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FileEntry } from "../../shared/types";
-import { importProbe, openPath, parsePages, pickFolder, pickSourcePdf } from "../../shared/api";
+import { importProbe, openPath, parsePages, pickSourcePdf } from "../../shared/api";
 import type { ImportProbe } from "../../shared/api";
 import SwordProgress from "../../shared/SwordProgress";
-import { shortDir } from "../../shared/SaveLocationSelect";
+import SaveLocationSelect, { resolvedSaveHint, type SaveMode } from "../../shared/SaveLocationSelect";
 import type { useJob } from "../../shared/workflow";
 import * as P from "./plan";
 
@@ -38,6 +38,7 @@ function OrganizeDialog({ title, context, phase, variant, dismiss = true, onClos
       if (!box) return;
       if (e.key === "Escape") {
         if (!dismissRef.current) return;
+        if (box.querySelector('.save-select [aria-expanded="true"]')) return;
         e.preventDefault();
         e.stopPropagation();
         closeRef.current();
@@ -313,31 +314,17 @@ function MoveDialog({ plan, sel, onClose, onMove }: {
 
 // ---------------------------------------------------------------- 另存核对
 
-function SaveDialog({ name, onName, dir, onDir, job, onStart, onClose }: {
-  name: string; onName: (v: string) => void; dir: string | null; onDir: (v: string | null) => void;
+function SaveDialog({ file, name, onName, saveMode, onSaveMode, customDir, onCustomDir, outDir, job, onStart, onClose }: {
+  file: FileEntry;
+  name: string; onName: (v: string) => void;
+  saveMode: SaveMode; onSaveMode: (m: SaveMode) => void;
+  customDir: string | null; onCustomDir: (v: string) => void;
+  outDir: string | null;
   job: Job; onStart: () => void; onClose: () => void;
 }) {
-  const [picking, setPicking] = useState(false);
-  const pickingRef = useRef(false);
-  const [pickError, setPickError] = useState<string | null>(null);
   // 预览与执行共用引擎的页面计划校验：权限、页号、导入源、保存位置都在这里给出结果
-  const error = pickError || job.previewError || (job.preview && !job.preview.ok ? job.preview.error : null);
-  const choose = async () => {
-    if (pickingRef.current) return;
-    pickingRef.current = true;
-    setPickError(null);
-    setPicking(true);
-    try {
-      const r = await pickFolder();
-      // 取消系统对话框：保留此前选择
-      if (!r.cancelled && r.path) onDir(r.path);
-    } catch (e) {
-      setPickError((e as Error).message);
-    } finally {
-      pickingRef.current = false;
-      setPicking(false);
-    }
-  };
+  const error = job.previewError || (job.preview && !job.preview.ok ? job.preview.error : null);
+  const hint = resolvedSaveHint(saveMode, customDir, file.source_dir, outDir);
   return (
     <form className="dlg-form" onSubmit={(e) => { e.preventDefault(); if (job.preview?.ok && !job.busy) onStart(); }}>
       <div className="cfield">
@@ -346,17 +333,11 @@ function SaveDialog({ name, onName, dir, onDir, job, onStart, onClose }: {
                onChange={(e) => onName(e.target.value)} />
       </div>
       <div className="cfield">
-        <label className="convert-label" htmlFor="organize-save-dir">保存位置</label>
-        <div className="dlg-source">
-          <div className="dlg-box" id="organize-save-dir" title={dir ?? undefined}>{dir ? shortDir(dir) : "应用输出目录（默认）"}</div>
-          {dir && <button type="button" className="dlg-ghost" onClick={() => onDir(null)}>恢复默认</button>}
-          <button type="button" className="dlg-ghost" aria-busy={picking} onClick={() => void choose()}>
-            {picking ? "选择中…" : dir ? "更改" : "选择位置"}
-          </button>
-        </div>
+        <span className="convert-label">保存位置</span>
+        <SaveLocationSelect mode={saveMode} customDir={customDir} onMode={onSaveMode} onCustomDir={onCustomDir} />
       </div>
       <p className={"dlg-note" + (error ? " error" : "")} role={error ? "alert" : undefined}>
-        {error ?? (dir ? `${dir} · 输出为新文件，原件保留。` : "输出为新文件，原件保留。")}
+        {error ?? (hint ? `${hint} · 输出为新文件，原件保留。` : "输出为新文件，原件保留。")}
       </p>
       <div className="dlg-divider" />
       <div className="dlg-actions">
@@ -393,7 +374,8 @@ export default function OrganizeModal(props: {
   onRememberSource: (entry: FileEntry) => void;
   onImportSizes: (fileId: string, sizes: Array<[number, number]>) => void;
   name: string; onName: (v: string) => void;
-  dir: string | null; onDir: (v: string | null) => void;
+  saveMode: SaveMode; onSaveMode: (m: SaveMode) => void;
+  customDir: string | null; onCustomDir: (v: string) => void;
   outDir: string | null;
   job: Job;
   summary: string;
@@ -429,7 +411,10 @@ export default function OrganizeModal(props: {
   if (modal === "save") {
     return (
       <OrganizeDialog title="另存为新 PDF" context={props.summary} phase="save" variant="dlg-save" onClose={props.onClose}>
-        <SaveDialog name={props.name} onName={props.onName} dir={props.dir} onDir={props.onDir}
+        <SaveDialog file={file} name={props.name} onName={props.onName}
+                    saveMode={props.saveMode} onSaveMode={props.onSaveMode}
+                    customDir={props.customDir} onCustomDir={props.onCustomDir}
+                    outDir={props.outDir}
                     job={job} onStart={props.onStart} onClose={props.onClose} />
       </OrganizeDialog>
     );
