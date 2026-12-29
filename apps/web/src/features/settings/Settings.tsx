@@ -741,7 +741,7 @@ export default function Settings() {
           </section>}
         </div>
       </div>
-      <p className="settings-foot">文件留在本机。远程模型仅在保存之后、并且每份文档首次发送前确认。湛卢 {appInfo?.version || "0.3.0"}</p>
+      <p className="settings-foot">文件留在本机。远程模型仅在保存之后、并且每份文档首次发送前确认。湛卢 {appInfo?.version || "0.4.0"}</p>
 
       {confirmAction && (
         <div className="dlg-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmAction(null); }}>

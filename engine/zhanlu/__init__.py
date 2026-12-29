@@ -1,5 +1,5 @@
 """湛卢 Zhanlu — 纯本地 PDF/OFD 工具箱引擎。"""
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 APP_NAME_ZH = "湛卢"
 APP_NAME_EN = "Zhanlu"
